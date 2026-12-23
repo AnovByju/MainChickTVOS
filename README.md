@@ -72,10 +72,10 @@ Tested on a Hisense Android 11 TV at 1080p. Other Android TV / Google TV models 
 
 ### Option A: Let an AI assistant install it
 
-Open an AI coding assistant with access to your own computer's terminal (such as Codex), download the signed APK from this repository, and copy the whole prompt below. A normal chat-only assistant can guide you through the same steps but cannot run commands on your computer.
+Open an AI coding assistant with access to your own computer's terminal (such as Codex), download the signed APK from this repository, and copy the whole prompt below. A normal chat-only assistant can guide you through the same steps but cannot run commands on your computer. The prompt also sets up SmartTube Stable for Favorites playback and official AdGuard for Android TV, unless you choose to skip either companion app.
 
 ```text
-Help me safely install muhahahOS V4 on my own Android TV using ADB.
+Help me safely install muhahahOS V4, SmartTube Stable, and official\nAdGuard for Android TV on my own Android TV using ADB.
 Repository: https://github.com/AnovByju/muhahahOS
 Signed APK: release/muhahahOS-V4.apk
 Package: com.ansub.tvtest
@@ -97,15 +97,32 @@ Activity: com.ansub.tvtest/.MainActivity
    how to restore it. Install the signed APK using adb install -r (with
    the selected device), launch com.ansub.tvtest/.MainActivity, and let
    me test the remote, apps, Home, Settings and input/casting.
-5. Only after I approve making it the default Home launcher, use
+5. If I have not opted out, automatically download and install both
+   companion apps from their official publishers using the same ADB
+   connection (skip any that are already installed and working):
+   - SmartTube Stable: https://github.com/yuliskov/SmartTube/releases
+     Follow the official stable download instructions at
+     https://github.com/yuliskov/SmartTube#installation.
+     Verify package org.smarttube.stable so Favorites can open videos.
+   - AdGuard for Android TV: https://adguard.com/en/adguard-android-tv/overview.html
+     Use the official TV APK from https://agrd.io/tvapk (the link is
+     supplied by AdGuard). Open the installed app and guide me through
+     its onboarding. Let me approve the VPN consent and choose whether
+     to enable protection / automatic startup. Do not buy or activate
+     a paid license without my explicit permission.
+   Use only official downloads, verify their origin and compatible APK
+   architecture, install with adb -s TV_SERIAL install -r APK_PATH,
+   then confirm each app appears in the TV's app list. Never delete
+   app data to work around a signature mismatch.
+6. Only after I approve making it the default Home launcher, use
    Android's Home-app picker or cmd package set-home-activity on a
    supported device. Verify the HOME resolver and that the Home button
    opens muhahahOS. Keep the stock launcher installed and enabled.
-6. Explain how to choose the old Home app again, safely uninstall
+7. Explain how to choose the old Home app again, safely uninstall
    muhahahOS if I wish, and turn off debugging when finished. Ask before
    enabling optional sensitive permissions (accessibility or notification
    access). Never root, factory-reset, uninstall or disable system apps,
-   modify VPN/AdGuard, change input services, or erase any app data.
+   change VPN settings without my explicit consent, change input services,\n   or erase any app data.
    If the stock launcher overrides the new one, stop and show me safer
    device-specific options instead of forcing it.
 
@@ -183,11 +200,28 @@ The resolver should now show com.ansub.tvtest/.MainActivity. Press the physical 
 
 On the tested Hisense, a separately enabled Home Button accessibility service and reversible stock-launcher configuration were used to handle manufacturer-specific behavior. Accessibility has broad permissions; enable only if you understand and need the feature. Keep a working recovery path. Do not blindly reproduce device-specific package commands on another TV.
 
-#### 6. Personalize (all optional)
+#### 6. Install companion apps
+
+Both apps are separately maintained, not bundled inside muhahahOS. The AI setup prompt installs them by default unless you opt out. For manual setup, obtain the compatible APK from each official publisher and copy it into the platform-tools folder.
+
+- **[SmartTube Stable](https://github.com/yuliskov/SmartTube#installation)** ([official releases](https://github.com/yuliskov/SmartTube/releases)): required for direct Favorites playback. Use the Stable APK, not Beta or third-party mirrors.
+- **[AdGuard for Android TV](https://adguard.com/en/adguard-android-tv/overview.html)** ([official TV APK download](https://agrd.io/tvapk)): optional device-level ad and tracker protection, subject to device and license limitations.
+
+Rename the downloaded APKs locally to match these examples, and skip an app if it is already installed and working:
+
+```sh
+adb -s TV_SERIAL install -r smarttube-stable.apk
+adb -s TV_SERIAL install -r adguard-android-tv.apk
+adb -s TV_SERIAL shell pm path org.smarttube.stable
+```
+
+Both installations should report Success. Open SmartTube from the launcher, then test one Favorites card. Open AdGuard and follow the official onboarding; review the VPN permission before approving it and turn on protection/automatic startup only if you want those settings. AdGuard licensing is separate and paid features may require a license. Never use modified or cracked APKs. No ad blocker can guarantee removal of every in-stream video ad.
+
+#### 7. Personalize (all optional)
 
 - **Control Center:** wallpaper and sound. Hold OK on Standby to edit clock styles, size, time format and selection bounce.
 - **Favorites:** open the Favorites app and choose Edit to add your own YouTube links and customize its icon.
-- **Now Playing:** allow notification access in Android settings if you want active-session media controls; review the permission before granting it. SmartTube must be separately installed for Favorites playback.
+- **Now Playing:** allow notification access in Android settings if you want active-session media controls; review the permission before granting it. SmartTube Stable must be installed for Favorites playback (see step 6).
 - **Standby:** choose Ambient Clock under system Screensaver settings, if available.
 - **AdGuard:** a separate app, not bundled. VPN and boot behavior depend on the device and AdGuard's settings. There is no guarantee of blocking all in-stream video ads.
 
