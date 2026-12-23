@@ -1,0 +1,36 @@
+Aerial Collection: offline photographs (cropped to a 16:9 composition, resized to 3840 x 2160, encoded JPEG quality 93; no other modifications). These photo assets retain their original licenses; app code is separate.
+fjord.jpg — Bindal IMG 4738 tosenfjorden.JPG (Bjoertvedt)
+Source: https://commons.wikimedia.org/wiki/File:Bindal_IMG_4738_tosenfjorden.JPG
+License: CC BY-SA 3.0 — https://creativecommons.org/licenses/by-sa/3.0/
+Modified photo remains CC BY-SA 3.0.
+
+glacier.jpg — Vatnajokull.JPG (Nicolamquin)
+Source: https://commons.wikimedia.org/wiki/File:Vatnaj%C3%B6kull.JPG
+License: CC BY 3.0 — https://creativecommons.org/licenses/by/3.0/
+
+island.jpg — Hondaafushi. (Unsplash).jpg (Syd Sujuaan)
+Source: https://commons.wikimedia.org/wiki/File:Hondaafushi._(Unsplash).jpg
+Original: https://unsplash.com/photos/P_Iq5IciYMo
+License: CC0 1.0 — https://creativecommons.org/publicdomain/zero/1.0/
+
+Time of Day Collection (same crop/resizing/encoding process):
+dawn.jpg — Sunrise at Ooty (Siennapraisi)
+Source: https://commons.wikimedia.org/wiki/File:Sunrise_at_Ooty.jpg
+License: CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0/
+Modified photo remains CC BY-SA 4.0.
+
+Day: island.jpg (see above).
+
+sunset.jpg — Sunset at Ruby Beach (C. Bubar/NPS)
+Source: https://npgallery.nps.gov/AssetDetail/41b62822-1dd8-b71b-0b70-34bb8b09f417
+Public domain; NPS metadata specifies "Public domain: Full Granting Rights".
+
+night.jpg — Milky Way view (binnyva)
+Source: https://commons.wikimedia.org/wiki/File:Milky_Way_view.jpg
+Original: https://www.flickr.com/photos/61999649@N00/26549393996/
+License: CC BY-SA 2.0 — https://creativecommons.org/licenses/by-sa/2.0/
+Modified photo remains CC BY-SA 2.0.
+
+bridge.jpg: Umer Sayyam, CC0 1.0; source https://commons.wikimedia.org/wiki/File:Golden_Gate_Bridge_at_Purple_sunset.jpg; resized JPEG.
+
+newyork.jpg: Davidswiki, CC BY-SA 4.0; source https://commons.wikimedia.org/wiki/File:New_York_City,_Skyline.jpg; resized JPEG.
