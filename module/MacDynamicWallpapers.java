@@ -16,7 +16,7 @@ import java.util.function.Consumer;
 final class MacDynamicWallpapers {
   static final int MODE=27;
   static final String NAME="Mac Dynamic";
-  private static final String UA="muhahahOS/1.5.7 (personal wallpaper gallery; https://github.com/AnovByju)";
+  private static final String UA="anusb/1.5.7 (personal wallpaper gallery; https://github.com/AnovByju)";
   private static final Handler MAIN=new Handler(Looper.getMainLooper());
   private static final ExecutorService IO=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"mac-wallpaper-cache");t.setDaemon(true);return t;});
   private static final HashMap<Integer,ArrayList<Consumer<Boolean>>> PENDING=new HashMap<>();

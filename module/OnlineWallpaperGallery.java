@@ -21,7 +21,7 @@ public final class OnlineWallpaperGallery {
   static final int MODE=26;
   static final String NAME="Online Photo";
   private static final String BASE="https://commons.wikimedia.org/w/api.php";
-  private static final String UA="muhahahOS/1.5.7 (TV wallpaper gallery; https://github.com/AnovByju)";
+  private static final String UA="anusb/1.5.7 (TV wallpaper gallery; https://github.com/AnovByju)";
   private static final String[] NAV={"All","Landscapes","Mountains","Urban","Nature","Space","Mac wallpapers","On device"};
   private static final String[][] CATS={
     {"landscapes","cityscapes","mountains","forests","aurora","sunsets","lakes","waterfalls","architecture","galaxies","Alps","nebulae","twilights","Himalayas"},

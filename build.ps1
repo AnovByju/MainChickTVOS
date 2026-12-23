@@ -1,15 +1,15 @@
 param(
-    [string]$ToolsJar = $env:MUHAHAHOS_TOOLS_JAR,
-    [string]$PlatformJar = $env:MUHAHAHOS_ANDROID_JAR,
-    [string]$BuildTools = $env:MUHAHAHOS_BUILD_TOOLS,
+    [string]$ToolsJar = $env:ANUSB_TOOLS_JAR,
+    [string]$PlatformJar = $env:ANUSB_ANDROID_JAR,
+    [string]$BuildTools = $env:ANUSB_BUILD_TOOLS,
     [string]$SigningKey = '',
     [switch]$SkipSign
 )
 $ErrorActionPreference='Stop'
 $r=$PSScriptRoot
-if(!$ToolsJar -or !(Test-Path -LiteralPath $ToolsJar)){throw 'Set MUHAHAHOS_TOOLS_JAR to the JADX headless all-in-one jar (with smali and D8).'}
-if(!$PlatformJar -or !(Test-Path -LiteralPath $PlatformJar)){throw 'Set MUHAHAHOS_ANDROID_JAR to Android API 34 android.jar.'}
-if(!$BuildTools -or !(Test-Path -LiteralPath (Join-Path $BuildTools 'zipalign.exe'))){throw 'Set MUHAHAHOS_BUILD_TOOLS to the Android SDK build-tools directory.'}
+if(!$ToolsJar -or !(Test-Path -LiteralPath $ToolsJar)){throw 'Set ANUSB_TOOLS_JAR to the JADX headless all-in-one jar (with smali and D8).'}
+if(!$PlatformJar -or !(Test-Path -LiteralPath $PlatformJar)){throw 'Set ANUSB_ANDROID_JAR to Android API 34 android.jar.'}
+if(!$BuildTools -or !(Test-Path -LiteralPath (Join-Path $BuildTools 'zipalign.exe'))){throw 'Set ANUSB_BUILD_TOOLS to the Android SDK build-tools directory.'}
 function Run($exe,[string[]]$argsList){& $exe @argsList;if($LASTEXITCODE){throw "$exe failed ($LASTEXITCODE)"}}
 Run 'python' @("$r\patch.py")
 Run 'java' @('-cp',$ToolsJar,"$r\DexPatch.java",'assemble',"$r\smali-v4","$r\classes-patched.dex")
@@ -23,9 +23,9 @@ Run 'java' (@('-cp',$ToolsJar,'com.android.tools.r8.D8','--min-api','21','--lib'
 Run 'python' @("$r\patch.py",'official','package')
 Run (Join-Path $BuildTools 'zipalign.exe') @('-f','4',"$r\v4-unsigned.apk","$r\v4-aligned.apk")
 if(!$SkipSign -and $SigningKey){
-    if(!$env:MUHAHAHOS_KEYSTORE_PASSWORD -or !$env:MUHAHAHOS_KEY_PASSWORD){throw 'Set signing password environment variables locally. Never commit them.'}
-    Run (Join-Path $BuildTools 'apksigner.bat') @('sign','--ks',$SigningKey,'--ks-pass','env:MUHAHAHOS_KEYSTORE_PASSWORD','--key-pass','env:MUHAHAHOS_KEY_PASSWORD','--out',"$r\muhahahOS-V4.apk","$r\v4-aligned.apk")
-    Run (Join-Path $BuildTools 'apksigner.bat') @('verify',"$r\muhahahOS-V4.apk")
-    Write-Output "Signed APK: $r\muhahahOS-V4.apk"
+    if(!$env:ANUSB_KEYSTORE_PASSWORD -or !$env:ANUSB_KEY_PASSWORD){throw 'Set signing password environment variables locally. Never commit them.'}
+    Run (Join-Path $BuildTools 'apksigner.bat') @('sign','--ks',$SigningKey,'--ks-pass','env:ANUSB_KEYSTORE_PASSWORD','--key-pass','env:ANUSB_KEY_PASSWORD','--out',"$r\anusb-V4.apk","$r\v4-aligned.apk")
+    Run (Join-Path $BuildTools 'apksigner.bat') @('verify',"$r\anusb-V4.apk")
+    Write-Output "Signed APK: $r\anusb-V4.apk"
 }else{Write-Output "Aligned unsigned APK: $r\v4-aligned.apk"}
 

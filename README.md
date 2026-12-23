@@ -1,6 +1,6 @@
-# muhahahOS
+# anusb
 
-A lightweight Android TV launcher with a tvOS-inspired glass interface, designed and tested on a Hisense Android 11 TV. This is the V4 snapshot of the user's original Ansub TVHome project.
+A lightweight Android TV launcher with a tvOS-inspired glass interface, designed and tested on a Hisense Android 11 TV. This is the anusb V4 release.
 
 ## Features
 
@@ -64,9 +64,9 @@ Hold OK on the Standby tile to choose from nine clock styles, adjust Home clock 
 
 Large thumbnail cards make it easy to jump directly to saved YouTube videos or livestreams through SmartTube. Edit the names, links, app icon and colors. This screenshot shows a customized existing News list, not the English sample channels included on fresh installations.
 
-## Install muhahahOS on your TV
+## Install anusb on your TV
 
-**No root, factory reset, Android Studio or source build needed.** The signed [muhahahOS-V4.apk](release/muhahahOS-V4.apk) is ready to sideload if your Android TV permits ADB installs. The repository is private, so download access is currently limited to people granted access.
+**No root, factory reset, Android Studio or source build needed.** The signed [anusb-V4.apk](release/anusb-V4.apk) is ready to sideload if your Android TV permits ADB installs. The repository is private, so download access is currently limited to people granted access.
 
 Tested on a Hisense Android 11 TV at 1080p. Other Android TV / Google TV models may work, but are not yet verified. This is an Android launcher, not replacement firmware; Samsung Tizen, LG webOS and Apple TV are not supported. Manufacturer-specific features (especially native AirPlay and volume HUD) may not work on another model.
 
@@ -75,9 +75,10 @@ Tested on a Hisense Android 11 TV at 1080p. Other Android TV / Google TV models 
 Open an AI coding assistant with access to your own computer's terminal (such as Codex), download the signed APK from this repository, and copy the whole prompt below. A normal chat-only assistant can guide you through the same steps but cannot run commands on your computer. The prompt also sets up SmartTube Stable for Favorites playback and official AdGuard for Android TV, unless you choose to skip either companion app.
 
 ```text
-Help me safely install muhahahOS V4, SmartTube Stable, and official\nAdGuard for Android TV on my own Android TV using ADB.
-Repository: https://github.com/AnovByju/muhahahOS
-Signed APK: release/muhahahOS-V4.apk
+Help me safely install anusb V4, SmartTube Stable, and official
+AdGuard for Android TV on my own Android TV using ADB.
+Repository: https://github.com/AnovByju/anusb
+Signed APK: release/anusb-V4.apk
 Package: com.ansub.tvtest
 Activity: com.ansub.tvtest/.MainActivity
 
@@ -117,9 +118,9 @@ Activity: com.ansub.tvtest/.MainActivity
 6. Only after I approve making it the default Home launcher, use
    Android's Home-app picker or cmd package set-home-activity on a
    supported device. Verify the HOME resolver and that the Home button
-   opens muhahahOS. Keep the stock launcher installed and enabled.
+   opens anusb. Keep the stock launcher installed and enabled.
 7. Explain how to choose the old Home app again, safely uninstall
-   muhahahOS if I wish, and turn off debugging when finished. Ask before
+   anusb if I wish, and turn off debugging when finished. Ask before
    enabling optional sensitive permissions (accessibility or notification
    access). Never root, factory-reset, uninstall or disable system apps,
    change VPN settings without my explicit consent, change input services,\n   or erase any app data.
@@ -136,7 +137,7 @@ actually opens the app. Preserve all existing apps and settings.
 #### 1. Get the two downloads
 
 - [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools): download for your computer (Windows, macOS or Linux) and extract the ZIP.
-- [muhahahOS-V4.apk](release/muhahahOS-V4.apk): open the file and choose **Download raw file**, then copy it into the extracted platform-tools folder.
+- [anusb-V4.apk](release/anusb-V4.apk): open the file and choose **Download raw file**, then copy it into the extracted platform-tools folder.
 
 Open a terminal (PowerShell on Windows) **inside** that folder. Commands below use a local adb executable: on Windows replace every `adb` with `.\adb.exe`, on macOS/Linux use `./adb`. If adb is already on your PATH, the commands work as shown.
 
@@ -179,30 +180,30 @@ Save the last command's original HOME component somewhere safe (for example, its
 #### 4. Install and test the launcher
 
 ```sh
-adb -s TV_SERIAL install -r muhahahOS-V4.apk
+adb -s TV_SERIAL install -r anusb-V4.apk
 adb -s TV_SERIAL shell am start -n com.ansub.tvtest/.MainActivity
 ```
 
-The install should report Success. The package name remains com.ansub.tvtest for compatibility with previous builds and preferences. For updates, use the same signed package; a signature mismatch means Android will not update that install. Do not uninstall an existing version just to bypass a signature error without backing up its settings.
+The install should report Success. The Android package ID remains com.ansub.tvtest so existing installations, settings and favorites survive a normal update. For updates, use the same signed package; a signature mismatch means Android will not update that install. Do not uninstall an existing version just to bypass a signature error without backing up its settings.
 
 Test the remote's arrow/OK/Back buttons, open an app and return, open Control Center, and check that Settings and TV inputs still work. Hold OK on the Standby tile in Control Center to open Standby Edit. The **Selection bounce** On/Off setting controls the gentle animation on Home and Favorites.
 
 #### 5. (Optional) Make it the default launcher
 
-If the TV offers a default Home-app picker, choose muhahahOS there. Alternatively, on compatible devices:
+If the TV offers a default Home-app picker, choose anusb there. Alternatively, on compatible devices:
 
 ```sh
 adb -s TV_SERIAL shell cmd package set-home-activity --user 0 com.ansub.tvtest/.MainActivity
 adb -s TV_SERIAL shell cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME
 ```
 
-The resolver should now show com.ansub.tvtest/.MainActivity. Press the physical remote's Home button to verify. Some Google TV firmware ignores third-party HOME selection. In that case, you can still open muhahahOS via the launch command; do not disable or uninstall your factory launcher just to force it.
+The resolver should now show com.ansub.tvtest/.MainActivity. Press the physical remote's Home button to verify. Some Google TV firmware ignores third-party HOME selection. In that case, you can still open anusb via the launch command; do not disable or uninstall your factory launcher just to force it.
 
 On the tested Hisense, a separately enabled Home Button accessibility service and reversible stock-launcher configuration were used to handle manufacturer-specific behavior. Accessibility has broad permissions; enable only if you understand and need the feature. Keep a working recovery path. Do not blindly reproduce device-specific package commands on another TV.
 
 #### 6. Install companion apps
 
-Both apps are separately maintained, not bundled inside muhahahOS. The AI setup prompt installs them by default unless you opt out. For manual setup, obtain the compatible APK from each official publisher and copy it into the platform-tools folder.
+Both apps are separately maintained, not bundled inside anusb. The AI setup prompt installs them by default unless you opt out. For manual setup, obtain the compatible APK from each official publisher and copy it into the platform-tools folder.
 
 - **[SmartTube Stable](https://github.com/yuliskov/SmartTube#installation)** ([official releases](https://github.com/yuliskov/SmartTube/releases)): required for direct Favorites playback. Use the Stable APK, not Beta or third-party mirrors.
 - **[AdGuard for Android TV](https://adguard.com/en/adguard-android-tv/overview.html)** ([official TV APK download](https://agrd.io/tvapk)): optional device-level ad and tracker protection, subject to device and license limitations.
@@ -222,7 +223,7 @@ Both installations should report Success. Open SmartTube from the launcher, then
 - **Control Center:** wallpaper and sound. Hold OK on Standby to edit clock styles, size, time format and selection bounce.
 - **Favorites:** open the Favorites app and choose Edit to add your own YouTube links and customize its icon.
 - **Now Playing:** allow notification access in Android settings if you want active-session media controls; review the permission before granting it. SmartTube Stable must be installed for Favorites playback (see step 6).
-- **Standby:** choose Ambient Clock under system Screensaver settings, if available.
+- **Standby:** choose anusb Ambient Clock under system Screensaver settings, if available.
 - **AdGuard:** a separate app, not bundled. VPN and boot behavior depend on the device and AdGuard's settings. There is no guarantee of blocking all in-stream video ads.
 
 Once you have verified Home works, disable network/wireless debugging (and revoke debugging authorizations if no longer needed). Only reconnect on a trusted network for updates.
@@ -236,13 +237,13 @@ adb -s TV_SERIAL shell cmd package set-home-activity --user 0 ORIGINAL_HOME_COMP
 adb -s TV_SERIAL shell cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME
 ```
 
-Replace ORIGINAL_HOME_COMPONENT with the actual saved package/activity. Ensure the stock launcher is enabled before switching. Press Home and verify the original launcher works. Only then, if you no longer want muhahahOS, uninstall it via Settings → Apps or:
+Replace ORIGINAL_HOME_COMPONENT with the actual saved package/activity. Ensure the stock launcher is enabled before switching. Press Home and verify the original launcher works. Only then, if you no longer want anusb, uninstall it via Settings → Apps or:
 
 ```sh
 adb -s TV_SERIAL uninstall com.ansub.tvtest
 ```
 
-Uninstalling removes muhahahOS's own local preferences and Favorites. It does not uninstall other apps. Turn off debugging after recovery. On firmware that does not support these commands, use the TV's Settings menus or manufacturer support rather than changing unknown system packages.
+Uninstalling removes anusb's own local preferences and Favorites. It does not uninstall other apps. Turn off debugging after recovery. On firmware that does not support these commands, use the TV's Settings menus or manufacturer support rather than changing unknown system packages.
 
 ## Build from source
 
@@ -251,9 +252,9 @@ This is an APK reconstruction project: original smali and resource APK plus Java
 Set these local environment variables or pass equivalent parameters:
 
 ```powershell
-$env:MUHAHAHOS_TOOLS_JAR = 'C:\path\to\jadx-headless-mcp-0.8.0-all.jar'
-$env:MUHAHAHOS_ANDROID_JAR = 'C:\path\to\android-34\android.jar'
-$env:MUHAHAHOS_BUILD_TOOLS = 'C:\path\to\build-tools\34.0.0'
+$env:ANUSB_TOOLS_JAR = 'C:\path\to\jadx-headless-mcp-0.8.0-all.jar'
+$env:ANUSB_ANDROID_JAR = 'C:\path\to\android-34\android.jar'
+$env:ANUSB_BUILD_TOOLS = 'C:\path\to\build-tools\34.0.0'
 .\build.ps1 -SkipSign
 ```
 
