@@ -20,17 +20,49 @@ A lightweight Android TV launcher with a tvOS-inspired glass interface, designed
 
 ## Screenshots
 
-Captured directly from the Hisense Android TV (1920 x 1080), not mockups. The Favorites screenshot shows a customized existing list rather than fresh-install English samples.
+Captured directly from the Hisense Android TV (1920 x 1080), not mockups.
 
-| Home | Control Center |
-| --- | --- |
-| ![Home with glass clock](screenshots/home.png) | ![Control Center](screenshots/control-center.png) |
+### Home screen
 
-| Wallpaper gallery | Standby Edit |
-| --- | --- |
-| ![Wallpaper gallery](screenshots/wallpaper-gallery.png) | ![Standby and Home appearance editor](screenshots/standby-edit.png) |
+![Home with glass clock](screenshots/home.png)
+
+Date and adjustable glass clock, a bottom-aligned dock with large app tiles, a rotating Now Playing shortcut and a compact Control Center. The focused app can gently bounce for clearer remote navigation.
+
+### Control Center
+
+![Control Center](screenshots/control-center.png)
+
+Quick access to Wi-Fi, Bluetooth, display, standby, sleep timer, memory cleaning, audio, TV inputs, wallpapers, volume, apps and settings. The interface uses the V4 low-sheen glass look over the current background.
+
+### Wallpaper gallery
+
+![Wallpaper gallery](screenshots/wallpaper-gallery.png)
+
+Browse categories, scroll through online photographs, choose built-in stills or Mac time-of-day collections. Small previews load independently, while high-quality images download only when selected.
+
+### Standby
+
+![Standby with live media](screenshots/standby.png)
+
+Full-screen wallpaper with a centered glass clock and date. When a supported app is playing media, its album cover rotates beside track information. Select the media widget to reveal playback controls; dismissing it hides it until the next Standby session.
+
+### Now Playing
+
+![Now Playing popup with album artwork](screenshots/now-playing.png)
+
+Select the media shortcut next to Control Center to open a glass popover displaying album artwork, the current song, artist, playback progress, previous/play/pause/next, and Open App. The cover updates when media metadata arrives, including artwork that becomes available after the initial track update.
+
+### Standby Edit
+
+![Standby and Home appearance editor](screenshots/standby-edit.png)
+
+Hold OK on the Standby tile to choose from nine clock styles, adjust Home clock size, switch between 12- and 24-hour time, and toggle selection bounce. Clock font and time format apply to both Home and Standby.
+
+### Favorites
 
 ![Customized Favorites on TV](screenshots/favorites-custom.png)
+
+Large thumbnail cards make it easy to jump directly to saved YouTube videos or livestreams through SmartTube. Edit the names, links, app icon and colors. This screenshot shows a customized existing News list, not the English sample channels included on fresh installations.
 
 ## Install muhahahOS on your TV
 

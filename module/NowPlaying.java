@@ -45,7 +45,7 @@ public final class NowPlaying {
       @Override public void onPlaybackStateChanged(PlaybackState p){refresh();}
       @Override public void onSessionDestroyed(){selectSessions();}
     };
-    final Runnable tick=new Runnable(){public void run(){if(!resumed||card==null||card.getVisibility()!=View.VISIBLE)return;if(controller==null){selectSessions();}else {card.updatePosition();PlaybackState p=controller.getPlaybackState();if(p!=null&&p.getState()==PlaybackState.STATE_PLAYING)handler.postDelayed(this,1000);}}};
+    final Runnable tick=new Runnable(){public void run(){if(!resumed)return;if(controller==null){if(card!=null)selectSessions();return;}if(artwork==null||artwork.isRecycled()){refresh();return;}if(card==null||card.getVisibility()!=View.VISIBLE)return;card.updatePosition();PlaybackState p=controller.getPlaybackState();if(p!=null&&p.getState()==PlaybackState.STATE_PLAYING)handler.postDelayed(this,1000);}};
     State(Activity host){a=host;mgr=(MediaSessionManager)a.getSystemService(Context.MEDIA_SESSION_SERVICE);audio=(AudioManager)a.getSystemService(Context.AUDIO_SERVICE);listener=new ComponentName(a,MediaAccessService.class);}
     int px(float n){return Math.round(n*a.getResources().getDisplayMetrics().widthPixels/1920f);}
     void attach(FrameLayout root,View app,View cc){
@@ -76,7 +76,7 @@ public final class NowPlaying {
       closeIcon.setNextFocusDownId(card.toggle.getId());for(Button b:card.buttons)b.setNextFocusUpId(closeIcon.getId());card.openApp.setNextFocusUpId(closeIcon.getId());
       d.setContentView(shell);d.setCancelable(false);
       d.setOnKeyListener((di,key,e)->{if(key==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)close();return true;}return closing;});
-      d.setOnDismissListener(di->{if(popup!=d)return;handler.removeCallbacks(tick);if(motion!=null){motion.cancel();motion=null;}popup=null;popupShell=null;card=null;if(icon!=null&&closeIcon!=null){icon.setAngle(closeIcon.getAngle());}closeIcon=null;closing=false;if(icon!=null)icon.syncSpin();if(icon!=null&&resumed)icon.post(()->{if(a.hasWindowFocus())icon.requestFocus();});});
+      d.setOnDismissListener(di->{if(popup!=d)return;handler.removeCallbacks(tick);if(motion!=null){motion.cancel();motion=null;}popup=null;popupShell=null;card=null;if(icon!=null&&closeIcon!=null){icon.setAngle(closeIcon.getAngle());}closeIcon=null;closing=false;if(icon!=null)icon.syncSpin();if(resumed)refresh();if(icon!=null&&resumed)icon.post(()->{if(a.hasWindowFocus())icon.requestFocus();});});
       Window w=d.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
       w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
       card.setPivotX(Math.max(0,Math.min(width,pos[0]+icon.getWidth()/2f-left)));card.setPivotY(0);presentMotion();
@@ -110,8 +110,8 @@ public final class NowPlaying {
       String title=str(m.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE));if(title.isEmpty())title=str(m.getText(MediaMetadata.METADATA_KEY_TITLE));if(title.isEmpty())title="Now playing";
       String artist=str(m.getText(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE));if(artist.isEmpty())artist=str(m.getText(MediaMetadata.METADATA_KEY_ARTIST));if(artist.isEmpty())artist=str(m.getText(MediaMetadata.METADATA_KEY_ALBUM));if(artist.isEmpty())try{artist=a.getPackageManager().getApplicationLabel(a.getPackageManager().getApplicationInfo(controller.getPackageName(),0)).toString();}catch(Exception ignored){artist="Media";}
       String key=controller.getPackageName()+":"+str(m.getText(MediaMetadata.METADATA_KEY_MEDIA_ID))+":"+title+":"+artist;
-      if(!key.equals(artIdentity)){artIdentity=key;Bitmap raw=m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);if(raw==null)raw=m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);if(raw==null)raw=m.getBitmap(MediaMetadata.METADATA_KEY_ART);artwork=null;if(raw!=null&&!raw.isRecycled())try{float z=Math.min(1,160f/Math.max(raw.getWidth(),raw.getHeight()));artwork=Bitmap.createScaledBitmap(raw,Math.max(1,Math.round(raw.getWidth()*z)),Math.max(1,Math.round(raw.getHeight()*z)),true);}catch(Exception ignored){}}
-      updateIcons();if(card!=null){card.setData(title,artist,artwork,p);card.updatePosition();if(p.getState()==PlaybackState.STATE_PLAYING)handler.postDelayed(tick,1000);}
+      if(!key.equals(artIdentity)||artwork==null||artwork.isRecycled()){artIdentity=key;Bitmap raw=m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);if(raw==null)raw=m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);if(raw==null)raw=m.getBitmap(MediaMetadata.METADATA_KEY_ART);artwork=null;if(raw!=null&&!raw.isRecycled())try{float z=Math.min(1,160f/Math.max(raw.getWidth(),raw.getHeight()));artwork=Bitmap.createScaledBitmap(raw,Math.max(1,Math.round(raw.getWidth()*z)),Math.max(1,Math.round(raw.getHeight()*z)),true);}catch(Exception ignored){}}
+      updateIcons();if(card!=null){card.setData(title,artist,artwork,p);card.updatePosition();}if((card!=null&&p.getState()==PlaybackState.STATE_PLAYING)||(artwork==null&&(p.getState()==PlaybackState.STATE_PLAYING||p.getState()==PlaybackState.STATE_PAUSED)))handler.postDelayed(tick,1000);
     }
     void updateIcons(){PlaybackState p=resumed&&controller!=null?controller.getPlaybackState():null;boolean playing=p!=null&&p.getState()==PlaybackState.STATE_PLAYING;if(icon!=null)icon.setPlaying(playing);if(closeIcon!=null)closeIcon.setPlaying(playing);}
     static String str(CharSequence x){return x==null?"":x.toString();}
