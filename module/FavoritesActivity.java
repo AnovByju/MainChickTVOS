@@ -205,7 +205,7 @@ public final class FavoritesActivity extends Activity {
     JSONArray arr;
     try(InputStream in=getAssets().open("favorites.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){
       byte[] buf=new byte[2048];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);arr=new JSONArray(out.toString("UTF-8"));
-    }catch(Exception unavailable){arr=new JSONArray();String[][] defaults={{"YDvsBbKfLPA","Sky News"},{"Ap-UM1O9RBU","France 24 English"},{"gCNeDWCI0vo","Al Jazeera English"},{"zY-ep8L9KGQ","NASA Space Station"}};for(String[] entry:defaults)arr.put(new JSONObject().put("id",entry[0]).put("title",entry[1]).put("live",true));}
+    }catch(Exception unavailable){arr=new JSONArray();String[][] defaults={{"zY-ep8L9KGQ","NASA Space Station","true"},{"m1XcdxjVGos","Jellyfish Cam","true"},{"PsJplltf9n8","African Wildlife","true"},{"ccTVAhJU5lg","Northern Lights","true"},{"dQw4w9WgXcQ","Surprise","false"}};for(String[] entry:defaults)arr.put(new JSONObject().put("id",entry[0]).put("title",entry[1]).put("live",Boolean.parseBoolean(entry[2])));}
     {
       boolean changed=false;
       for(int i=0;i<arr.length();i++){JSONObject o=arr.optJSONObject(i);if(o==null)continue;String id=idOf(o.optString("id")),title=o.optString("title");if(id==null||title.trim().isEmpty()||seeded.contains(id))continue;boolean exists=false;for(Video v:videos)if(v.id.equals(id)){exists=true;break;}if(!exists){videos.add(new Video(id,title,o.optBoolean("live")));changed=true;}seeded.add(id);}

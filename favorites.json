@@ -1,22 +1,27 @@
 [
   {
-    "id": "YDvsBbKfLPA",
-    "title": "Sky News",
-    "live": true
-  },
-  {
-    "id": "Ap-UM1O9RBU",
-    "title": "France 24 English",
-    "live": true
-  },
-  {
-    "id": "gCNeDWCI0vo",
-    "title": "Al Jazeera English",
-    "live": true
-  },
-  {
     "id": "zY-ep8L9KGQ",
     "title": "NASA Space Station",
     "live": true
+  },
+  {
+    "id": "m1XcdxjVGos",
+    "title": "Jellyfish Cam",
+    "live": true
+  },
+  {
+    "id": "PsJplltf9n8",
+    "title": "African Wildlife",
+    "live": true
+  },
+  {
+    "id": "ccTVAhJU5lg",
+    "title": "Northern Lights",
+    "live": true
+  },
+  {
+    "id": "dQw4w9WgXcQ",
+    "title": "Surprise",
+    "live": false
   }
 ]

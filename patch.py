@@ -1,7 +1,7 @@
 from pathlib import Path
 import struct,zipfile,re,shutil
 root=Path(__file__).resolve().parent
-base=root/'ansub-tvhome-1.5.7-original.apk'
+base=root/'MainChickTVOS-base-1.5.7.apk'
 original=root/'smali-original'
 patched=root/'smali-v4'
 shutil.copytree(original,patched,dirs_exist_ok=True)

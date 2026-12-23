@@ -13,7 +13,7 @@ def extend_dream(data):
         words.append(oldpool[strings+pos+2:strings+pos+2+n*2].decode('utf-16-le'))
     blob=bytearray(oldpool[strings:])
     if 'Home' in words:
-        n=words.index('Home'); value='anusb'; enc=value.encode('utf-16-le');offsets[n]=len(blob);blob.extend(pack('<H',len(enc)//2)+enc+b'\0\0');words[n]=value
+        n=words.index('Home'); value='MainChickTVOS'; enc=value.encode('utf-16-le');offsets[n]=len(blob);blob.extend(pack('<H',len(enc)//2)+enc+b'\0\0');words[n]=value
     def ix(value):
         if value in words:return words.index(value)
         words.append(value);offsets.append(len(blob));enc=value.encode('utf-16-le');blob.extend(pack('<H',len(enc)//2)+enc+b'\0\0');return len(words)-1
@@ -24,8 +24,8 @@ def extend_dream(data):
     def start(k,attrs=()):
         size=36+20*len(attrs);return pack('<HHIII',0x0102,16,size,99,U)+pack('<IIHHHHHH',U,k,20,20,len(attrs),0,0,0)+b''.join(attrs)
     def end(k):return pack('<HHIIIII',0x0103,16,24,99,U,U,k)
-    addition=(start(service,[string_attr(label,'anusb Ambient Clock'),string_attr(name,'.StandbyDream'),string_attr(perm,'android.permission.BIND_DREAM_SERVICE'),bool_attr(exported,True)])+start(intent)+start(action,[string_attr(name,'android.service.dreams.DreamService')])+end(action)+start(category,[string_attr(name,'android.intent.category.DEFAULT')])+end(category)+end(intent)+end(service))
-    addition+=(start(service,[string_attr(label,'anusb Now Playing'),string_attr(name,'.MediaAccessService'),string_attr(perm,'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE'),bool_attr(exported,True)])+start(intent)+start(action,[string_attr(name,'android.service.notification.NotificationListenerService')])+end(action)+end(intent)+end(service))
+    addition=(start(service,[string_attr(label,'MainChickTVOS Ambient Clock'),string_attr(name,'.StandbyDream'),string_attr(perm,'android.permission.BIND_DREAM_SERVICE'),bool_attr(exported,True)])+start(intent)+start(action,[string_attr(name,'android.service.dreams.DreamService')])+end(action)+start(category,[string_attr(name,'android.intent.category.DEFAULT')])+end(category)+end(intent)+end(service))
+    addition+=(start(service,[string_attr(label,'MainChickTVOS Now Playing'),string_attr(name,'.MediaAccessService'),string_attr(perm,'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE'),bool_attr(exported,True)])+start(intent)+start(action,[string_attr(name,'android.service.notification.NotificationListenerService')])+end(action)+end(intent)+end(service))
     # Narrow route for this TV's missing native AirPlay passthrough handler.
     activity=ix('activity');data_tag=ix('data');scheme=ix('scheme');host=ix('host');path=ix('path');mime=ix('mimeType')
     addition+=(start(activity,[string_attr(label,'AirPlay input bridge'),string_attr(name,'.AirPlayShortcut'),bool_attr(exported,True)])+start(intent)+start(action,[string_attr(name,'android.intent.action.VIEW')])+end(action)+start(category,[string_attr(name,'android.intent.category.DEFAULT')])+end(category)+start(data_tag,[string_attr(scheme,'content'),string_attr(host,'android.media.tv'),string_attr(path,'/passthrough/com.mediatek.AirplayAPK/.AirPlayTvInputService')])+end(data_tag)+end(intent)+start(intent)+start(action,[string_attr(name,'android.intent.action.VIEW')])+end(action)+start(category,[string_attr(name,'android.intent.category.DEFAULT')])+end(category)+start(data_tag,[string_attr(mime,'vnd.android.cursor.item/channel'),string_attr(scheme,'content'),string_attr(host,'android.media.tv'),string_attr(path,'/passthrough/com.mediatek.AirplayAPK/.AirPlayTvInputService')])+end(data_tag)+end(intent)+end(activity))

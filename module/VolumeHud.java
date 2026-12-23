@@ -245,7 +245,7 @@ public final class VolumeHud {
                 // native window extends much farther up; its other controls remain visible.
                 lp.gravity=Gravity.TOP|Gravity.LEFT;
                 lp.x=634;lp.y=962;
-                lp.setTitle("anusb volume");
+                lp.setTitle("MainChickTVOS volume");
                 try{wm.addView(v,lp);}catch(RuntimeException e){Log.w("VolumeHud","Overlay unavailable",e);return false;}
                 view=v;
             }
