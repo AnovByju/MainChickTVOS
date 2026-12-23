@@ -5,18 +5,32 @@ A lightweight Android TV launcher with a tvOS-inspired glass interface, designed
 ## Features
 
 - Bottom-aligned dock, V4 glass controls, long-press app menu, and date above the reflective clock.
-- Gentle repeated bounce only on the focused Home/Favorites tile, with a persistent on/off toggle in Control Center.
-- Nine shared clock fonts, 12/24-hour format and independent Home-clock size; fixed digit slots and changed-digit-only fades.
+- Gentle repeated bounce only on the focused Home/Favorites tile, with a persistent on/off toggle in Standby Edit.
+- Nine shared clock fonts, 12/24-hour format without AM/PM, fixed date-to-clock spacing, independent Home-clock size, and changed-digit-only fades.
 - Standby follows the current wallpaper, uses a rotating glass album cover, reveals playback controls on selection, auto-hides them after five seconds, and supports dismissing media until the next Standby. The intended idle stages are 6 minutes to Standby, 12 minutes to a black background with widgets, and 15 minutes to sleep, subject to Android power policy.
 - Media popover with live album art, previous/play/pause/next, and Open App; rotating Home media icon.
-- Favorites / News app with big remote-friendly 16:9 thumbnails, editable names and YouTube links, SmartTube deep linking, and customizable horizontal app icon, wordmark and color scheme. The curated sample links are in favorites.json.
+- Favorites / News app with big remote-friendly 16:9 thumbnails, editable names and YouTube links, SmartTube deep linking, and customizable horizontal app icon, wordmark and color scheme. Fresh installs start with four English-language sample streams: Sky News, France 24 English, Al Jazeera English and NASA Space Station. Existing saved lists are preserved. Stream URLs can change; edit any expired stream in Favorites. The sample links are in favorites.json.
 - Native AirPlay integration on the tested Hisense: a strictly scoped TV-channel intent handler hosts the vendor AirPlay TV-input session in Android TvView. Native AirPlay settings and session creation were verified; full sender-to-TV playback requires a local casting test.
 - Consistent V4 directional glass rims and low-sheen frosted Favorites popups, clock settings, and wallpaper galleries.
-- Offline gallery plus a continuously scrolling Wikimedia Commons photo gallery and 42 Mac wallpapers, with low-resolution previews and a separate high-quality download.
+- Offline gallery plus a continuously scrolling Wikimedia Commons photo gallery and 42 Mac wallpapers, with inexpensive preloaded previews, bounded persistent gallery caching, parallel image loading and a separate high-quality display-sized download.
 - 11 dynamic Mac wallpaper sets driven by local time; keeps current phases and cleans unused app-managed wallpaper downloads after three minutes.
 - Lightweight selection, click and volume-step sounds; no audio-focus requests or automatic volume changes.
 - Calibrated Hisense-only glass volume HUD overlays the existing bar visually, retaining native remote/HDMI-CEC handling. Other display configurations use the native HUD.
 - Cached glass textures, bounded bitmap decoding, no repeated GPU readback for Control Center, and lightweight artwork rotation.
+
+## Screenshots
+
+Captured directly from the Hisense Android TV (1920 x 1080), not mockups. The Favorites screenshot shows a customized existing list rather than fresh-install English samples.
+
+| Home | Control Center |
+| --- | --- |
+| ![Home with glass clock](screenshots/home.png) | ![Control Center](screenshots/control-center.png) |
+
+| Wallpaper gallery | Standby Edit |
+| --- | --- |
+| ![Wallpaper gallery](screenshots/wallpaper-gallery.png) | ![Standby and Home appearance editor](screenshots/standby-edit.png) |
+
+![Customized Favorites on TV](screenshots/favorites-custom.png)
 
 ## Install muhahahOS on your TV
 
@@ -122,7 +136,7 @@ adb -s TV_SERIAL shell am start -n com.ansub.tvtest/.MainActivity
 
 The install should report Success. The package name remains com.ansub.tvtest for compatibility with previous builds and preferences. For updates, use the same signed package; a signature mismatch means Android will not update that install. Do not uninstall an existing version just to bypass a signature error without backing up its settings.
 
-Test the remote's arrow/OK/Back buttons, open an app and return, open Control Center, and check that Settings and TV inputs still work. The **Bounce: On/Off** toggle at the top of Control Center controls the gentle focus animation on Home and Favorites.
+Test the remote's arrow/OK/Back buttons, open an app and return, open Control Center, and check that Settings and TV inputs still work. Hold OK on the Standby tile in Control Center to open Standby Edit. The **Selection bounce** On/Off setting controls the gentle animation on Home and Favorites.
 
 #### 5. (Optional) Make it the default launcher
 
@@ -139,7 +153,7 @@ On the tested Hisense, a separately enabled Home Button accessibility service an
 
 #### 6. Personalize (all optional)
 
-- **Control Center:** wallpaper, clock style, sound, and selection bounce.
+- **Control Center:** wallpaper and sound. Hold OK on Standby to edit clock styles, size, time format and selection bounce.
 - **Favorites:** open the Favorites app and choose Edit to add your own YouTube links and customize its icon.
 - **Now Playing:** allow notification access in Android settings if you want active-session media controls; review the permission before granting it. SmartTube must be separately installed for Favorites playback.
 - **Standby:** choose Ambient Clock under system Screensaver settings, if available.
@@ -197,4 +211,4 @@ Six identical Control Center open/close cycles on the Hisense test TV (Android 1
 
 A separate five-second idle rotation sample showed 1 of 62 frames janky (1.61%) and a 7 ms median. These are local device samples, not a universal performance guarantee. 264 hourly schedule cases passed; the Big Sur dynamic day/night pair and three-minute unused-download cleanup were also verified on the TV.
 
-Now Playing reads only active media-session metadata through the explicitly enabled notification-listener service; notification contents are not read. Internet access is used by the wallpaper catalog, on-demand downloads, and public YouTube thumbnail fetches for selected favorites. No signing passwords, keys, screenshots, device IPs or personal media data are committed.
+Now Playing reads only active media-session metadata through the explicitly enabled notification-listener service; notification contents are not read. Internet access is used by the wallpaper catalog, on-demand downloads, and public YouTube thumbnail fetches for selected favorites. No signing passwords, keys or device IPs are committed. The screenshots below are authorized captures of the actual launcher on the test TV; no viewing history or logs are included.

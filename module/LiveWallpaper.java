@@ -26,6 +26,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.io.InputStream;
+import java.io.File;
 
 /** Launcher-only live wallpaper. No overlay permission, network traffic or background video. */
 public final class LiveWallpaper {
@@ -85,7 +86,7 @@ public final class LiveWallpaper {
       }
       return true;
     }
-    public static void refreshOnline(Activity host){State st=STATES.get(host);if(st!=null){st.detach();st.mode=-1;}apply(host,OnlineWallpaperGallery.MODE);}
+    public static void refreshOnline(Activity host){State st=STATES.get(host);if(st!=null&&st.mode==OnlineWallpaperGallery.MODE&&st.resumed&&st.photos!=null){st.loadPhoto();return;}if(st!=null){st.detach();st.mode=-1;}apply(host,OnlineWallpaperGallery.MODE); }
     public static void refreshDynamic(Activity host){State st=STATES.get(host);if(st!=null){st.detach();st.mode=-1;}apply(host,MacDynamicWallpapers.MODE);MacDynamicWallpapers.scheduleCleanup(host);}
     public static void resume(Activity host){MacDynamicWallpapers.restoreCleanup(host);
       State st=STATES.get(host);
@@ -109,6 +110,9 @@ public final class LiveWallpaper {
         if(st.photos!=null){st.photos.drawInto(c,w,h);c.drawColor(0x38000000);}
         return result;
       }catch(RuntimeException|OutOfMemoryError e){if(result!=null)result.recycle();return null;}
+    }
+    private static Bitmap decodeFileForDisplay(File f,Activity host){
+      BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getAbsolutePath(),o);int w=host.getResources().getDisplayMetrics().widthPixels,h=host.getResources().getDisplayMetrics().heightPixels;o.inSampleSize=1;while(o.outWidth/(o.inSampleSize*2)>=w&&o.outHeight/(o.inSampleSize*2)>=h)o.inSampleSize*=2;o.inJustDecodeBounds=false;o.inPreferredConfig=Bitmap.Config.RGB_565;o.inScaled=false;return BitmapFactory.decodeFile(f.getAbsolutePath(),o);
     }
     private static Bitmap fitToDisplay(Bitmap b,Activity host){
       if(b==null)return null;android.util.DisplayMetrics dm=host.getResources().getDisplayMetrics();
@@ -174,7 +178,7 @@ public final class LiveWallpaper {
         if(shownPhase==selected){handler.postDelayed(rotate,TIME_CHECK_MS);return;}
         final int chosen=selected,ticket=++generation;
         DECODER.execute(()->{
-          Bitmap b=null;try{BitmapFactory.Options opts=new BitmapFactory.Options();opts.inPreferredConfig=Bitmap.Config.RGB_565;opts.inScaled=false;b=BitmapFactory.decodeFile(MacDynamicWallpapers.file(host,chosen).getAbsolutePath(),opts);}catch(Exception|OutOfMemoryError ignored){}
+          Bitmap b=null;try{b=decodeFileForDisplay(MacDynamicWallpapers.file(host,chosen),host);}catch(Exception|OutOfMemoryError ignored){}
           final Bitmap next=fitToDisplay(b,host);handler.post(()->{
             if(ticket!=generation||!resumed||photos==null||mode!=MacDynamicWallpapers.MODE||MacDynamicWallpapers.group(host)!=group){if(next!=null)next.recycle();return;}
             if(next!=null){shownPhase=chosen;photos.setPhoto(next,FADE_MS);if(gradient!=null)gradient.running=false;if(credits!=null){credits.setText(MacDynamicWallpapers.credit(chosen));credits.setAlpha(1f);}handler.postDelayed(()->{if(resumed&&ticket==generation)HomeGlass.backdropChanged(host);},1250);android.util.Log.i("MacDynamic","Displayed group "+group+" variant "+chosen);}
@@ -203,7 +207,7 @@ public final class LiveWallpaper {
           try{
             BitmapFactory.Options opts=new BitmapFactory.Options();
             opts.inSampleSize=online||use4K?1:2;opts.inScaled=false;opts.inPreferredConfig=use4K?Bitmap.Config.ARGB_8888:Bitmap.Config.RGB_565;
-            try(InputStream in=online?host.openFileInput(path):host.getAssets().open(path)){b=BitmapFactory.decodeStream(in,null,opts);}
+            if(online)b=decodeFileForDisplay(new File(host.getFilesDir(),path),host);else try(InputStream in=host.getAssets().open(path)){b=BitmapFactory.decodeStream(in,null,opts);}
           }catch(Exception|OutOfMemoryError ignored){}
           final Bitmap next=fitToDisplay(b,host);
           handler.post(()->{

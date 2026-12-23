@@ -22,9 +22,9 @@ public final class HomeGlass {
     try{
       State s=state(host);s.views.clear();
       Object pill=field(host,"pillView"); if(pill instanceof ViewGroup){ViewGroup clock=(ViewGroup)pill;float u=host.getResources().getDisplayMetrics().widthPixels/1920f;float clockSize=GlassClock.getHomeSize(host)/100f;
-        if(clock.getLayoutParams() instanceof ViewGroup.MarginLayoutParams){ViewGroup.MarginLayoutParams lp=(ViewGroup.MarginLayoutParams)clock.getLayoutParams();lp.height=Math.round(144*u*clockSize);lp.topMargin=Math.round(56*u);clock.setLayoutParams(lp);}
+        if(clock.getLayoutParams() instanceof ViewGroup.MarginLayoutParams){ViewGroup.MarginLayoutParams lp=(ViewGroup.MarginLayoutParams)clock.getLayoutParams();lp.height=Math.round(u*(44+92*clockSize));lp.topMargin=Math.round(56*u);clock.setLayoutParams(lp);}
         clock.setPadding(0,0,0,0);clock.setMinimumWidth(0);clock.setBackground(null);clock.setClickable(false);clock.setFocusable(false);clock.setFocusableInTouchMode(false);
-        for(int i=0;i<clock.getChildCount();i++)if(clock.getChildAt(i) instanceof android.widget.TextClock){View old=clock.getChildAt(i);HomeClockFace face=new HomeClockFace(host);ViewGroup.LayoutParams cp=old.getLayoutParams();cp.width=Math.round(330*u*clockSize);cp.height=Math.round(144*u*clockSize);clock.removeViewAt(i);clock.addView(face,i,cp);s.views.add(new java.lang.ref.WeakReference<>(face));}else if(clock.getChildAt(i) instanceof HomeClockFace)s.views.add(new java.lang.ref.WeakReference<>(clock.getChildAt(i)));
+        for(int i=0;i<clock.getChildCount();i++)if(clock.getChildAt(i) instanceof android.widget.TextClock){View old=clock.getChildAt(i);HomeClockFace face=new HomeClockFace(host);ViewGroup.LayoutParams cp=old.getLayoutParams();cp.width=Math.round(u*Math.max(330*clockSize,220));cp.height=Math.round(u*(44+92*clockSize));clock.removeViewAt(i);clock.addView(face,i,cp);s.views.add(new java.lang.ref.WeakReference<>(face));}else if(clock.getChildAt(i) instanceof HomeClockFace)s.views.add(new java.lang.ref.WeakReference<>(clock.getChildAt(i)));
 
       }
       Object shelf=field(host,"shelfView");if(shelf instanceof View)style(s,(View)shelf,52,Kind.SHELF);
@@ -48,7 +48,7 @@ public final class HomeGlass {
       s.request();
     }catch(Exception ex){android.util.Log.e("AnsubGlass","Home glass",ex);}
   }
-  public static void resume(Activity host){FocusBounce.resume(host);FavoritesActivity.refreshTile(host);UiSound.resume(host);NowPlaying.resume(host);WallpaperPicker.preload(host);State s=state(host);s.running=true;s.handler.removeCallbacks(s.tick);s.handler.post(s.tick);}
+  public static void resume(Activity host){FocusBounce.resume(host);FavoritesActivity.refreshTile(host);UiSound.resume(host);NowPlaying.resume(host);WallpaperPicker.preload(host);OnlineWallpaperGallery.preload(host);State s=state(host);s.running=true;s.handler.removeCallbacks(s.tick);s.handler.post(s.tick);}
   public static void pause(Activity host){FocusBounce.pause(host);UiSound.pause(host);NowPlaying.pause(host);State s=STATES.get(host);if(s!=null){s.running=false;s.version++;s.handler.removeCallbacks(s.tick);}}
   public static void destroy(Activity host){FocusBounce.destroy(host);UiSound.destroy(host);NowPlaying.destroy(host);State s=STATES.remove(host);if(s!=null){s.running=false;s.version++;s.handler.removeCallbacksAndMessages(null);s.worker.shutdownNow();if(s.blur!=null){s.blur.recycle();s.blur=null;}}}
   static Bitmap clockBackdrop(Activity host){return state(host).blur;}

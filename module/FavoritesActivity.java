@@ -200,11 +200,16 @@ public final class FavoritesActivity extends Activity {
     android.content.SharedPreferences prefs=getSharedPreferences(PREF,0);
     String stored=prefs.getString("videos",null);if(stored!=null)read(new JSONArray(stored));
     Set<String> seeded=new HashSet<>(prefs.getStringSet("seeded_ids",Collections.emptySet()));
+    // Starter channels are for fresh profiles only; never inject new defaults into saved personal lists.
+    if(stored!=null||!seeded.isEmpty())return;
+    JSONArray arr;
     try(InputStream in=getAssets().open("favorites.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){
-      byte[] buf=new byte[2048];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
-      JSONArray arr=new JSONArray(out.toString("UTF-8"));boolean changed=false;
+      byte[] buf=new byte[2048];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);arr=new JSONArray(out.toString("UTF-8"));
+    }catch(Exception unavailable){arr=new JSONArray();String[][] defaults={{"YDvsBbKfLPA","Sky News"},{"Ap-UM1O9RBU","France 24 English"},{"gCNeDWCI0vo","Al Jazeera English"},{"zY-ep8L9KGQ","NASA Space Station"}};for(String[] entry:defaults)arr.put(new JSONObject().put("id",entry[0]).put("title",entry[1]).put("live",true));}
+    {
+      boolean changed=false;
       for(int i=0;i<arr.length();i++){JSONObject o=arr.optJSONObject(i);if(o==null)continue;String id=idOf(o.optString("id")),title=o.optString("title");if(id==null||title.trim().isEmpty()||seeded.contains(id))continue;boolean exists=false;for(Video v:videos)if(v.id.equals(id)){exists=true;break;}if(!exists){videos.add(new Video(id,title,o.optBoolean("live")));changed=true;}seeded.add(id);}
-      if(changed)save();prefs.edit().putStringSet("seeded_ids",seeded).apply();
+      if(changed||stored==null){JSONArray a=new JSONArray();for(Video v:videos)a.put(new JSONObject().put("id",v.id).put("title",v.title).put("live",v.live));prefs.edit().putString("videos",a.toString()).putStringSet("seeded_ids",seeded).apply();}else prefs.edit().putStringSet("seeded_ids",seeded).apply();
     }
   }catch(Exception ignored){}}
   void read(JSONArray a){for(int i=0;i<a.length();i++){JSONObject o=a.optJSONObject(i);if(o==null)continue;String id=idOf(o.optString("id")),title=o.optString("title");if(id!=null&&!title.trim().isEmpty())videos.add(new Video(id,title,o.optBoolean("live")));}}

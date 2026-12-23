@@ -27,7 +27,7 @@ public final class GlassControlCenter {
   private final int sw,sh,surfaceLeft;
   private final float s;
   private final ArrayList<Tile> items = new ArrayList<>();
-  private Tile volume, network, media, play;private TextView bounceToggle;
+  private Tile volume, network, media, play;
   private ValueAnimator motion; private double phase=0,velocity=0; private float frost=0,frostProgress=0; private boolean closing=false; private boolean disposed=false;
   private static final java.util.WeakHashMap<Activity,GlassControlCenter> ACTIVE=new java.util.WeakHashMap<>();
   private static final java.util.WeakHashMap<Activity,Boolean> PENDING=new java.util.WeakHashMap<>();
@@ -174,17 +174,12 @@ public final class GlassControlCenter {
   }
   private void openPrimary(){
     int x=sw-px(690),y=px(80),top=y+px(84),gap=px(16),cw=px(302),row=px(128),right=x+cw+gap;
-    TextView heading=new TextView(host);heading.setText("Control Center");heading.setTextColor(WHITE);heading.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(39));heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));heading.setGravity(Gravity.CENTER_VERTICAL);place(heading,x,y,px(278),px(64));
-    TextView clockStyle=new TextView(host);clockStyle.setText("Aa");clockStyle.setTextColor(WHITE);clockStyle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(29));clockStyle.setGravity(Gravity.CENTER);clockStyle.setTypeface(Typeface.create("sans-serif-medium",0));clockStyle.setId(View.generateViewId());clockStyle.setFocusable(true);clockStyle.setFocusableInTouchMode(true);clockStyle.setClickable(true);clockStyle.setContentDescription("Clock font and Home clock size");clockStyle.setOnClickListener(v->afterClose(()->ClockStylePicker.show(host)));place(clockStyle,x+px(282),y+px(5),px(77),px(54));HomeGlass.applyPane(host,clockStyle,27);
-    bounceToggle=new TextView(host);bounceToggle.setTextColor(WHITE);bounceToggle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(22));bounceToggle.setTypeface(Typeface.create("sans-serif-medium",0));bounceToggle.setGravity(Gravity.CENTER);bounceToggle.setId(View.generateViewId());bounceToggle.setFocusable(true);bounceToggle.setFocusableInTouchMode(true);bounceToggle.setClickable(true);
-    Runnable refreshBounce=()->{boolean on=FocusBounce.enabled(host);bounceToggle.setText(on?"Bounce: On":"Bounce: Off");bounceToggle.setContentDescription("Selection bounce "+(on?"on":"off")+". Press OK to toggle.");bounceToggle.invalidate();};
-    bounceToggle.setOnClickListener(v->{FocusBounce.setEnabled(host,!FocusBounce.enabled(host));refreshBounce.run();});bounceToggle.setOnFocusChangeListener((v,f)->v.invalidate());place(bounceToggle,x+px(367),y+px(5),px(160),px(54));HomeGlass.applyPane(host,bounceToggle,27);refreshBounce.run();
-
+    TextView heading=new TextView(host);heading.setText("Control Center");heading.setTextColor(WHITE);heading.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(39));heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));heading.setGravity(Gravity.CENTER_VERTICAL);place(heading,x,y,px(505),px(64));
     Tile power=tile(x,top,cw,2*row+gap,"bigDisplay","Display","Picture settings",this::picture);
     network=tile(right,top,cw,row,"wifi","Wi-Fi",wifi(),()->openSetting(Settings.ACTION_WIFI_SETTINGS));
     Tile focus=tile(right,top+row+gap,cw,row,"bluetooth","Bluetooth","Pair devices",()->openSetting("android.bluetooth.devicepicker.action.LAUNCH"));
     int y3=top+2*(row+gap);
-    Tile audioTile=tile(x,y3,cw,row,"standby","Standby","Hold OK: clock font",()->afterClose(()->StandbyDream.preview(host)));audioTile.setLongClickable(true);audioTile.setContentDescription("Standby. Hold OK to choose clock font");audioTile.setOnLongClickListener(v->{afterClose(()->ClockStylePicker.show(host));return true;});
+    Tile audioTile=tile(x,y3,cw,row,"standby","Standby","Hold OK to edit",()->afterClose(()->StandbyDream.preview(host)));audioTile.setLongClickable(true);audioTile.setContentDescription("Standby. Hold OK to edit clock and selection motion");audioTile.setOnLongClickListener(v->{afterClose(()->ClockStylePicker.show(host));return true;});
     Tile timer=tile(right,y3,cw,row,"timer","Sleep Timer","TV settings",()->openSetting("android.settings.TIMER_SETTINGS"));
     int y4=y3+row+gap,diam=px(140),span=(2*cw+gap-diam)/3;
     Tile game=tile(x,y4,diam,diam,"clean","","",null);game.setContentDescription("Clean memory");game.setFocusable(true);game.setOnClickListener(v->startMemoryClean(game));if(Build.VERSION.SDK_INT>=26)game.setTooltipText("Clean memory");
@@ -195,7 +190,7 @@ public final class GlassControlCenter {
     int bottom=y4+diam+gap+px(118)+gap;
     Tile apps=tile(x,bottom,cw,px(92),"apps","Apps","Add to Home",()->afterClose(()->{try{Method m=host.getClass().getDeclaredMethod("showAddMenu",int.class);m.setAccessible(true);m.invoke(host,-1);}catch(Exception ex){Toast.makeText(host,"App picker unavailable",Toast.LENGTH_SHORT).show();}}));
     Tile tv=tile(right,bottom,cw,px(92),"settings","Settings","TV settings",()->openSetting(Settings.ACTION_SETTINGS));
-    for(Tile t:items)t.setId(View.generateViewId());power.setNextFocusUpId(clockStyle.getId());clockStyle.setNextFocusDownId(power.getId());clockStyle.setNextFocusRightId(bounceToggle.getId());bounceToggle.setNextFocusLeftId(clockStyle.getId());bounceToggle.setNextFocusDownId(network.getId());
+    for(Tile t:items)t.setId(View.generateViewId());
     link(power,0,audioTile,network,0);link(network,0,focus,0,power);link(focus,network,timer,0,power);link(audioTile,power,game,timer,0);link(timer,focus,guard,0,audioTile);
     link(game,audioTile,extras,access,0);link(access,audioTile,extras,guard,game);link(guard,timer,extras,search,access);link(search,timer,extras,0,guard);link(extras,access,apps,0,0);link(apps,extras,0,tv,0);link(tv,extras,0,0,apps);
     finishOpen(network);
@@ -238,7 +233,7 @@ public final class GlassControlCenter {
     presentMotion();
     dialog.show();UiSound.attach(dialog); w.setLayout(sw,sh); w.setGravity(Gravity.TOP|Gravity.LEFT);
     View closeButton=new View(host){final Paint p=new Paint(3);@Override protected void onDraw(Canvas c){if(isFocused()){p.setColor(0xeaffffff);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(px(3));c.drawCircle(getWidth()/2f,getHeight()/2f,Math.min(getWidth(),getHeight())/2f-px(2),p);}}};
-    FrameLayout.LayoutParams cb=new FrameLayout.LayoutParams(px(78),px(78));cb.leftMargin=sw-px(155);cb.topMargin=px(73);container.addView(closeButton,cb);closeButton.setId(View.generateViewId());closeButton.setFocusable(true);closeButton.setFocusableInTouchMode(true);closeButton.setClickable(true);closeButton.setContentDescription("Close Control Center");closeButton.setOnClickListener(v->close(null));closeButton.setOnFocusChangeListener((v,f)->v.invalidate());closeButton.setNextFocusDownId(first.getId());first.setNextFocusUpId(closeButton.getId());if(bounceToggle!=null){closeButton.setNextFocusLeftId(bounceToggle.getId());bounceToggle.setNextFocusRightId(closeButton.getId());first.setNextFocusUpId(bounceToggle.getId());}
+    FrameLayout.LayoutParams cb=new FrameLayout.LayoutParams(px(78),px(78));cb.leftMargin=sw-px(155);cb.topMargin=px(73);container.addView(closeButton,cb);closeButton.setId(View.generateViewId());closeButton.setFocusable(true);closeButton.setFocusableInTouchMode(true);closeButton.setClickable(true);closeButton.setContentDescription("Close Control Center");closeButton.setOnClickListener(v->close(null));closeButton.setOnFocusChangeListener((v,f)->v.invalidate());closeButton.setNextFocusDownId(first.getId());first.setNextFocusUpId(closeButton.getId());
     first.setFocusableInTouchMode(true);first.requestFocusFromTouch();first.requestFocus();first.postDelayed(()->{if(!closing&&!disposed&&(dialog.getCurrentFocus()==null||dialog.getCurrentFocus()==closeButton)){first.requestFocusFromTouch();first.requestFocus();}},100);
     animatePopup(true,null);
   }

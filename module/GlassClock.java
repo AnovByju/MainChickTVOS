@@ -30,9 +30,9 @@ public final class GlassClock extends TextClock {
   private final DigitLine line=new DigitLine();
   public GlassClock(Context context){super(context);setIncludeFontPadding(false);setSingleLine(true);setTypeface(CLOCK_FONT);setFontFeatureSettings("tnum");setGravity(android.view.Gravity.CENTER);}
   @Override protected void onDraw(Canvas c){
-    String text=getText().toString();if(text.isEmpty())return;
+    String text=getText().toString().replaceFirst("(?i)\\s*(am|pm)$","");if(text.isEmpty())return;
     float size=getTextSize();line.update(text,size,getStyle(getContext()));
-    float x=(getWidth()-line.bounds.width())/2-line.bounds.left,y=(getHeight()-line.bounds.height())/2-line.bounds.top;
+    float x=(getWidth()-line.visible.width())/2-line.visible.left,y=(getHeight()-line.bounds.height())/2-line.bounds.top;
     c.save();c.translate(x,y);line.draw(c,Math.max(1,size*.027f),null,null);c.restore();
     if(line.animating()&&isShown())postInvalidateOnAnimation();
   }
@@ -40,7 +40,7 @@ public final class GlassClock extends TextClock {
   /** Fixed-width digit slots, with a fade of changed glyphs only. */
   static final class DigitLine {
     static final long DURATION=180;
-    final RectF bounds=new RectF();
+    final RectF bounds=new RectF(),visible=new RectF();
     final RectF metric=new RectF();
     final Paint glyph=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     final Path complete=new Path(),stable=new Path(),outgoing=new Path(),incoming=new Path();
@@ -52,13 +52,12 @@ public final class GlassClock extends TextClock {
     long began=-1;
     DigitLine(){glyph.setTypeface(CLOCK_FONT);}
     String normalized(String str){
-      // Preserve fixed HH:mm positions for 12-hour time, including the 9 to 10 rollover.
-      if(str.length()>1&&str.charAt(1)==':')return " "+str;
+      // Keep natural one-digit hours without a leading blank or AM/PM suffix.
       return str;
     }
     float advance(char ch,int i,float digit,float marker){
-      if(i==0||i==1||i==3||i==4||Character.isDigit(ch))return digit;
       if(ch==':')return glyph.measureText(":");
+      if(Character.isDigit(ch))return digit;
       if(ch==' ')return glyph.measureText(" ");
       return marker;
     }
@@ -84,7 +83,7 @@ public final class GlassClock extends TextClock {
       for(int i=0;i<next.length();i++)if(Character.isDigit(next.charAt(i)))digit=Math.max(digit,glyph.measureText(String.valueOf(next.charAt(i))));
       for(char ch='A';ch<='Z';ch++)marker=Math.max(marker,glyph.measureText(String.valueOf(ch)));
       marker=Math.max(marker,glyph.measureText("M"));
-      single.reset();glyph.getTextPath("0123456789AMPM",0,14,0,0,single);single.computeBounds(metric,true);
+      single.reset();glyph.getTextPath("0123456789",0,10,0,0,single);single.computeBounds(metric,true);
       final float top=metric.top,bottom=metric.bottom;
       stable.reset();complete.reset();outgoing.reset();incoming.reset();
       float x=0;boolean changed=false;
@@ -96,7 +95,7 @@ public final class GlassClock extends TextClock {
         else add(stable,ch,x,width);
         x+=width;
       }
-      bounds.set(0,top,x,bottom);
+      bounds.set(0,top,x,bottom);complete.computeBounds(visible,true);
       began=changed?android.os.SystemClock.uptimeMillis():-1;
       return true;
     }
@@ -118,7 +117,7 @@ public final class GlassClock extends TextClock {
   static final class GlassBrush {
     final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     final RectF last=new RectF();
-    LinearGradient face,gloss,rim;
+    LinearGradient face,gloss,rim;int outlineOpacity=190;float outlineWidth=3.5f;
     void prepare(RectF box){
       if(face!=null&&last.equals(box))return;
       last.set(box);
@@ -131,7 +130,7 @@ public final class GlassClock extends TextClock {
     }
     void draw(Canvas c,Path path,RectF box,float edge,Bitmap refract,RectF target,int opacity){
       if(box.isEmpty()||path.isEmpty()||opacity<=0)return;prepare(box);
-      p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(edge*3.5f);p.setColor(0xbe111b2d);p.setAlpha(190*opacity/255);c.drawPath(path,p);
+      p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(edge*outlineWidth);p.setColor(0xbe111b2d);p.setAlpha(outlineOpacity*opacity/255);c.drawPath(path,p);
       p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setAlpha(opacity);p.setShader(face);c.drawPath(path,p);p.setShader(null);
       if(refract!=null&&!refract.isRecycled()&&target!=null){c.save();c.clipPath(path);p.setAlpha(82*opacity/255);c.drawBitmap(refract,null,target,p);c.restore();p.setAlpha(opacity);p.setShader(gloss);c.drawPath(path,p);p.setShader(null);}
       p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(edge);p.setAlpha(opacity);p.setShader(rim);c.drawPath(path,p);p.setShader(null);

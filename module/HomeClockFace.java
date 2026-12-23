@@ -23,7 +23,7 @@ final class HomeClockFace extends View {
   long minute=Long.MIN_VALUE;
   int style=-1;
   final SharedPreferences.OnSharedPreferenceChangeListener styleListener=(sp,key)->{if(GlassClock.STYLE_PREF.equals(key)||GlassClock.HOME_SIZE_PREF.equals(key)||"clock".equals(key))refresh();};
-  float unit=-1, dateBaseline;
+  float unit=-1, dateBaseline,dateBottom,baseUnit;
   final Runnable tick=new Runnable(){
     public void run(){
       if(!isAttachedToWindow())return;
@@ -34,6 +34,7 @@ final class HomeClockFace extends View {
   HomeClockFace(Activity a){
     super(a);host=a;setFocusable(false);setClickable(false);
     setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+    line.brush.outlineOpacity=92;line.brush.outlineWidth=2.1f;
     datePaint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
     datePaint.setColor(0xfff8fcff);
     datePaint.setTextAlign(Paint.Align.LEFT);
@@ -50,7 +51,8 @@ final class HomeClockFace extends View {
   }
   private void resizeClock(){
     float u=host.getResources().getDisplayMetrics().widthPixels/1920f*GlassClock.getHomeSize(host)/100f;
-    int width=Math.round(330*u),height=Math.round(144*u);
+    float base=host.getResources().getDisplayMetrics().widthPixels/1920f;
+    int width=Math.round(Math.max(330*u,220*base)),height=Math.round(44*base+92*u);
     ViewGroup.LayoutParams lp=getLayoutParams();
     if(lp!=null&&(lp.width!=width||lp.height!=height)){lp.width=width;lp.height=height;setLayoutParams(lp);}
     if(getParent() instanceof View){
@@ -65,13 +67,14 @@ final class HomeClockFace extends View {
     final int newStyle=GlassClock.getStyle(host);
     if(minute==m&&pref.equals(format)&&unit==u&&style==newStyle)return false;
     final Date instant=new Date(now);
-    final String nextTime=new SimpleDateFormat("12".equals(pref)?"h:mm a":"HH:mm",Locale.getDefault()).format(instant);
+    final String nextTime=new SimpleDateFormat("12".equals(pref)?"h:mm":"HH:mm",Locale.getDefault()).format(instant);
     final String nextDate=new SimpleDateFormat("EEE MMM d",Locale.getDefault()).format(instant);
     if(!nextTime.equals(time)||u!=unit||style!=newStyle)line.update(nextTime,76*u,newStyle);
     if(u!=unit){
-      datePaint.setTextSize(25*u);
-      dateBaseline=24*u-datePaint.ascent()*.20f;
-      datePaint.setShadowLayer(Math.max(1,3*u),0,Math.max(1,u),0xaa14263a);
+      baseUnit=host.getResources().getDisplayMetrics().widthPixels/1920f;
+      datePaint.setTextSize(25*baseUnit);
+      dateBaseline=3*baseUnit-datePaint.ascent();dateBottom=dateBaseline+datePaint.descent();
+      datePaint.setShadowLayer(Math.max(1,3*baseUnit),0,Math.max(1,baseUnit),0xaa14263a);
     }
     time=nextTime;date=nextDate;format=pref;minute=m;unit=u;style=newStyle;
     setContentDescription(date+", "+time);
@@ -81,14 +84,15 @@ final class HomeClockFace extends View {
     updateText(); // no path / formatter allocations between minute, size and preference changes
     final float u=unit;
     if(u<=0||getHeight()<=0||getWidth()<=0||box.isEmpty())return;
-    final float left=3*u;
+    final float left=5*baseUnit;
 
     c.drawText(date,left,dateBaseline,datePaint);
-    final float maxTimeHeight=Math.max(1,getHeight()-42*u);
-    final float z=Math.min(1,Math.min((getWidth()-6*u)/Math.max(1,box.width()),maxTimeHeight/Math.max(1,box.height())));
+    final float clockTop=dateBottom+7*baseUnit;
+    final float maxTimeHeight=Math.max(1,getHeight()-clockTop-4*baseUnit);
+    final float z=Math.min(1,Math.min((getWidth()-2*left)/Math.max(1,line.visible.width()),maxTimeHeight/Math.max(1,box.height())));
     if(z<=0)return;
-    final float x=left-box.left*z;
-    final float y=38*u+(maxTimeHeight-box.height()*z)/2f-box.top*z;
+    final float x=left-line.visible.left*z;
+    final float y=clockTop-box.top*z;
     c.save();c.translate(x,y);c.scale(z,z);
     Bitmap b=HomeGlass.clockBackdrop(host);RectF target=null;
     if(b!=null&&!b.isRecycled()){
@@ -96,7 +100,7 @@ final class HomeClockFace extends View {
       sample.set((-pos[0]-x)/z,(-pos[1]-y)/z,(decor.getWidth()-pos[0]-x)/z,(decor.getHeight()-pos[1]-y)/z);
       sample.offset(5*u,4*u);target=sample;
     }
-    line.draw(c,Math.max(1,u*1.7f),b,target);
+    line.draw(c,Math.max(.7f,u*1.2f),b,target);
     c.restore();
     if(line.animating()&&isShown())postInvalidateOnAnimation();
   }

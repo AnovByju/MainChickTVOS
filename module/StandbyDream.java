@@ -500,7 +500,7 @@ public final class StandbyDream extends DreamService {
     private void refreshClock(){
       String format=prefs.getString("clock","24");long minute=System.currentTimeMillis()/60000L;if(minute==currentMinute && !clockText.isEmpty()&&format.equals(clockFormat))return;clockFormat=format;
       currentMinute=minute;Date now=new Date();
-      clockText=new SimpleDateFormat("12".equals(format)?"h:mm a":"HH:mm",Locale.getDefault()).format(now);
+      clockText=new SimpleDateFormat("12".equals(format)?"h:mm":"HH:mm",Locale.getDefault()).format(now);
       dateText=new SimpleDateFormat("EEE MMM d",Locale.getDefault()).format(now);minuteOfHour=Calendar.getInstance().get(Calendar.MINUTE);requestLayout();
     }
     void cover(Bitmap b,int width,int height,RectF dest){float s=Math.max(width/(float)b.getWidth(),height/(float)b.getHeight());float w=b.getWidth()*s,h=b.getHeight()*s;dest.set((width-w)/2,(height-h)/2,(width+w)/2,(height+h)/2);}
@@ -584,7 +584,7 @@ public final class StandbyDream extends DreamService {
       int minute=minuteOfHour;float dx=(minute%5-2)*w*.003f,dy=(minute%7-3)*h*.003f;
       p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.setTextAlign(Paint.Align.CENTER);p.setTextSize(h*.073f);p.setColor(0xfff8fcff);p.setShadowLayer(h*.009f,0,h*.002f,0xaa14263a);c.drawText(dateText,w*.5f+dx,h*.31f+dy,p);p.clearShadowLayer();
       clockLine.update(clockText,h*.39f,GlassClock.getStyle(getContext()));RectF bounds=clockLine.bounds;
-      float scale=Math.min(1,(w*.74f)/Math.max(1,bounds.width()));float x=w*.5f+dx-(bounds.left+bounds.width()/2)*scale,y=h*.49f+dy-(bounds.top+bounds.height()/2)*scale;
+      float scale=Math.min(1,(w*.74f)/Math.max(1,clockLine.visible.width()));float x=w*.5f+dx-clockLine.visible.centerX()*scale,y=h*.49f+dy-(bounds.top+bounds.height()/2)*scale;
       c.save();c.translate(x,y);c.scale(scale,scale);RectF sample=null;
       if(glass!=null&&!glass.isRecycled()){cover(glass,w,h,photoRect);sample=new RectF((photoRect.left-x)/scale,(photoRect.top-y)/scale,(photoRect.right-x)/scale,(photoRect.bottom-y)/scale);sample.offset(-h*.014f,h*.01f);}
       clockLine.draw(c,h*.0017f,glass,sample);c.restore();
