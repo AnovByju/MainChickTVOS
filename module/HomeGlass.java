@@ -21,10 +21,10 @@ public final class HomeGlass {
   public static void install(Activity host){
     try{
       State s=state(host);s.views.clear();
-      Object pill=field(host,"pillView"); if(pill instanceof ViewGroup){ViewGroup clock=(ViewGroup)pill;float u=host.getResources().getDisplayMetrics().widthPixels/1920f;
-        if(clock.getLayoutParams() instanceof ViewGroup.MarginLayoutParams){ViewGroup.MarginLayoutParams lp=(ViewGroup.MarginLayoutParams)clock.getLayoutParams();lp.height=Math.round(144*u);lp.topMargin=Math.round(56*u);clock.setLayoutParams(lp);}
+      Object pill=field(host,"pillView"); if(pill instanceof ViewGroup){ViewGroup clock=(ViewGroup)pill;float u=host.getResources().getDisplayMetrics().widthPixels/1920f;float clockSize=GlassClock.getHomeSize(host)/100f;
+        if(clock.getLayoutParams() instanceof ViewGroup.MarginLayoutParams){ViewGroup.MarginLayoutParams lp=(ViewGroup.MarginLayoutParams)clock.getLayoutParams();lp.height=Math.round(144*u*clockSize);lp.topMargin=Math.round(56*u);clock.setLayoutParams(lp);}
         clock.setPadding(0,0,0,0);clock.setMinimumWidth(0);clock.setBackground(null);clock.setClickable(false);clock.setFocusable(false);clock.setFocusableInTouchMode(false);
-        for(int i=0;i<clock.getChildCount();i++)if(clock.getChildAt(i) instanceof android.widget.TextClock){View old=clock.getChildAt(i);HomeClockFace face=new HomeClockFace(host);ViewGroup.LayoutParams cp=old.getLayoutParams();cp.width=Math.round(330*u);cp.height=Math.round(144*u);clock.removeViewAt(i);clock.addView(face,i,cp);s.views.add(new java.lang.ref.WeakReference<>(face));}else if(clock.getChildAt(i) instanceof HomeClockFace)s.views.add(new java.lang.ref.WeakReference<>(clock.getChildAt(i)));
+        for(int i=0;i<clock.getChildCount();i++)if(clock.getChildAt(i) instanceof android.widget.TextClock){View old=clock.getChildAt(i);HomeClockFace face=new HomeClockFace(host);ViewGroup.LayoutParams cp=old.getLayoutParams();cp.width=Math.round(330*u*clockSize);cp.height=Math.round(144*u*clockSize);clock.removeViewAt(i);clock.addView(face,i,cp);s.views.add(new java.lang.ref.WeakReference<>(face));}else if(clock.getChildAt(i) instanceof HomeClockFace)s.views.add(new java.lang.ref.WeakReference<>(clock.getChildAt(i)));
 
       }
       Object shelf=field(host,"shelfView");if(shelf instanceof View)style(s,(View)shelf,52,Kind.SHELF);
@@ -42,16 +42,17 @@ public final class HomeGlass {
         if(!artwork && v instanceof ViewGroup){ViewGroup vg=(ViewGroup)v;if(vg.getChildCount()>0&&vg.getChildAt(0) instanceof ViewGroup){ViewGroup inner=(ViewGroup)vg.getChildAt(0);if(inner.getChildCount()>0&&inner.getChildAt(0) instanceof ImageView){ImageView image=(ImageView)inner.getChildAt(0);ViewGroup.LayoutParams p=image.getLayoutParams();int size=Math.round(108*host.getResources().getDisplayMetrics().widthPixels/1920f);p.width=size;p.height=size;image.setLayoutParams(p);image.setScaleType(ImageView.ScaleType.FIT_CENTER);}}}else if(artwork){((ImageView)((ViewGroup)v).getChildAt(0)).setScaleType(ImageView.ScaleType.FIT_CENTER);} style(s,v,32,artwork?Kind.ART:Kind.PANE);
       }
       Object root=field(host,"root");if(root instanceof View){int screen=host.getResources().getDisplayMetrics().heightPixels;((View)root).setMinimumHeight(Math.max(screen,maxBottom+Math.round(40*host.getResources().getDisplayMetrics().widthPixels/1920f)));}
-      if(root instanceof View)NowPlaying.attach(host,(View)root,firstApp,control);
+      if(root instanceof View)NowPlaying.attach(host,(View)root,firstApp,control);FavoritesActivity.refreshTile(host);
       final View fallback=firstApp==null?control:firstApp;
       if(fallback!=null)fallback.post(()->{View f=host.getCurrentFocus();if(f==null||!f.isShown())fallback.requestFocus();});
       s.request();
     }catch(Exception ex){android.util.Log.e("AnsubGlass","Home glass",ex);}
   }
-  public static void resume(Activity host){UiSound.resume(host);NowPlaying.resume(host);WallpaperPicker.preload(host);State s=state(host);s.running=true;s.handler.removeCallbacks(s.tick);s.handler.post(s.tick);}
+  public static void resume(Activity host){FavoritesActivity.refreshTile(host);UiSound.resume(host);NowPlaying.resume(host);WallpaperPicker.preload(host);State s=state(host);s.running=true;s.handler.removeCallbacks(s.tick);s.handler.post(s.tick);}
   public static void pause(Activity host){UiSound.pause(host);NowPlaying.pause(host);State s=STATES.get(host);if(s!=null){s.running=false;s.version++;s.handler.removeCallbacks(s.tick);}}
   public static void destroy(Activity host){UiSound.destroy(host);NowPlaying.destroy(host);State s=STATES.remove(host);if(s!=null){s.running=false;s.version++;s.handler.removeCallbacksAndMessages(null);s.worker.shutdownNow();if(s.blur!=null){s.blur.recycle();s.blur=null;}}}
   static Bitmap clockBackdrop(Activity host){return state(host).blur;}
+  static Bitmap favoritesBackdrop(){for(State s:STATES.values())if(!s.a.isDestroyed()&&s.blur!=null&&!s.blur.isRecycled())try{return s.blur.copy(Bitmap.Config.ARGB_8888,false);}catch(RuntimeException ignored){}return null;}
   // Reuse only the launcher's existing tiny wallpaper-only blur. Never capture another app.
   static Bitmap volumeBackdrop(){for(State s:STATES.values())if(s.running&&!s.a.isDestroyed()&&s.blur!=null&&!s.blur.isRecycled())return s.blur;return null;}
 

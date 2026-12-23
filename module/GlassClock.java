@@ -6,18 +6,27 @@ import android.widget.TextClock;
 
 /** High contrast, beveled glass glyphs with an optically lit rim. */
 public final class GlassClock extends TextClock {
-  public static final String[] STYLE_LABELS={"Modern","Condensed","Classic"};
+  public static final String[] STYLE_LABELS={"Modern","Condensed","Classic","Thin","Light","Mono","Serif","Bold","Italic"};
   public static final String STYLE_PREF="clockStyle";
+  public static final String HOME_SIZE_PREF="clockHomeSize";
   private static final Typeface[] STYLES={
     Typeface.create("sans-serif-medium",Typeface.NORMAL),
     Typeface.create("sans-serif-condensed",Typeface.BOLD),
-    Typeface.create("serif",Typeface.BOLD)
+    Typeface.create("serif",Typeface.BOLD),
+    Typeface.create("sans-serif-thin",Typeface.NORMAL),
+    Typeface.create("sans-serif-light",Typeface.NORMAL),
+    Typeface.create("monospace",Typeface.NORMAL),
+    Typeface.create("serif",Typeface.NORMAL),
+    Typeface.create("sans-serif-black",Typeface.NORMAL),
+    Typeface.create("sans-serif",Typeface.ITALIC)
   };
   private static final Typeface CLOCK_FONT=STYLES[0];
   private static int clampStyle(int style){return Math.max(0,Math.min(STYLES.length-1,style));}
   public static int getStyle(Context c){return clampStyle(c.getSharedPreferences("config",0).getInt(STYLE_PREF,0));}
   public static void setStyle(Context c,int style){c.getSharedPreferences("config",0).edit().putInt(STYLE_PREF,clampStyle(style)).apply();}
   public static Typeface styleTypeface(int style){return STYLES[clampStyle(style)];}
+  public static int getHomeSize(Context c){return Math.max(70,Math.min(150,c.getSharedPreferences("config",0).getInt(HOME_SIZE_PREF,100)));}
+  public static void setHomeSize(Context c,int size){c.getSharedPreferences("config",0).edit().putInt(HOME_SIZE_PREF,Math.max(70,Math.min(150,size))).apply();}
   private final DigitLine line=new DigitLine();
   public GlassClock(Context context){super(context);setIncludeFontPadding(false);setSingleLine(true);setTypeface(CLOCK_FONT);setFontFeatureSettings("tnum");setGravity(android.view.Gravity.CENTER);}
   @Override protected void onDraw(Canvas c){

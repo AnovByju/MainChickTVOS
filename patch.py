@@ -60,11 +60,23 @@ out=out.replace(grid_old,"    const/16 v3, 0x140\n\n    .line 760").replace(grid
 # Apply the standard quick dialog animation to the original launcher dialogs.
 out,n=re.subn(r'invoke-virtual \{(v\d+)\}, Landroid/app/(?:AlertDialog|Dialog);->show\(\)V',r'invoke-static {\1}, Lcom/ansub/tvhome/PopupMotion;->show(Landroid/app/Dialog;)V',out)
 assert n==3,n
+# Only actual app launch from Home; trigger before the startActivity binder call.
+open_start=out.index(".method private open(Ljava/lang/String;)V")
+open_end=out.index(".end method",open_start)
+open_body=out[open_start:open_end]
+launch_call="    invoke-virtual {p0, p1}, Lcom/ansub/tvhome/MainActivity;->startActivity(Landroid/content/Intent;)V"
+assert open_body.count(launch_call)==1
+out=out[:open_start]+open_body.replace(launch_call,"    invoke-static {p0}, Lcom/ansub/tvhome/UiSound;->launch(Landroid/app/Activity;)V\n\n"+launch_call)+out[open_end:]
 from app_popup_patch import patch_app_popup
 out=patch_app_popup(out)
+from home_redirect_patch import patch_main_handoff, patch_home_redirect
+out=patch_main_handoff(out)
+from airplay_patch import patch_airplay
+out=patch_airplay(out)
 main.write_text(out,encoding='utf-8')
 from volume_patch import patch_home_button, patch_accessibility_xml
 patch_home_button(patched/'com/ansub/tvhome/HomeButton.smali')
+patch_home_redirect(patched/'com/ansub/tvhome/HomeButton.smali')
 for f in patched.rglob('*.smali'):
     t=f.read_text(encoding='utf-8'); n=t.replace('com/ansub/tvhome','com/ansub/tvtest').replace('com.ansub.tvhome','com.ansub.tvtest')
     if n!=t:f.write_text(n,encoding='utf-8')
@@ -113,6 +125,7 @@ if __import__('sys').argv[-1]=='package':
             out.writestr(ent,data)
         out.write(root/'classes-patched.dex','classes.dex',compress_type=zipfile.ZIP_DEFLATED)
         out.write(root/'module'/'dex'/'classes.dex','classes2.dex',compress_type=zipfile.ZIP_DEFLATED)
+        if (root/'favorites.json').is_file():out.write(root/'favorites.json','assets/favorites.json',compress_type=zipfile.ZIP_DEFLATED)
         for f in ('fjord.jpg','glacier.jpg','island.jpg','dawn.jpg','sunset.jpg','night.jpg','bridge.jpg','newyork.jpg','CREDITS.txt'):
             asset=root/'wallpaper-assets'/f
             assert asset.is_file(),asset

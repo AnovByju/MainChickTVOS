@@ -26,6 +26,10 @@ def extend_dream(data):
     def end(k):return pack('<HHIIIII',0x0103,16,24,99,U,U,k)
     addition=(start(service,[string_attr(label,'muhahahOS Ambient Clock'),string_attr(name,'.StandbyDream'),string_attr(perm,'android.permission.BIND_DREAM_SERVICE'),bool_attr(exported,True)])+start(intent)+start(action,[string_attr(name,'android.service.dreams.DreamService')])+end(action)+start(category,[string_attr(name,'android.intent.category.DEFAULT')])+end(category)+end(intent)+end(service))
     addition+=(start(service,[string_attr(label,'muhahahOS Now Playing'),string_attr(name,'.MediaAccessService'),string_attr(perm,'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE'),bool_attr(exported,True)])+start(intent)+start(action,[string_attr(name,'android.service.notification.NotificationListenerService')])+end(action)+end(intent)+end(service))
+    # Narrow route for this TV's missing native AirPlay passthrough handler.
+    activity=ix('activity');data_tag=ix('data');scheme=ix('scheme');host=ix('host');path=ix('path');mime=ix('mimeType')
+    addition+=(start(activity,[string_attr(label,'AirPlay input bridge'),string_attr(name,'.AirPlayShortcut'),bool_attr(exported,True)])+start(intent)+start(action,[string_attr(name,'android.intent.action.VIEW')])+end(action)+start(category,[string_attr(name,'android.intent.category.DEFAULT')])+end(category)+start(data_tag,[string_attr(scheme,'content'),string_attr(host,'android.media.tv'),string_attr(path,'/passthrough/com.mediatek.AirplayAPK/.AirPlayTvInputService')])+end(data_tag)+end(intent)+start(intent)+start(action,[string_attr(name,'android.intent.action.VIEW')])+end(action)+start(category,[string_attr(name,'android.intent.category.DEFAULT')])+end(category)+start(data_tag,[string_attr(mime,'vnd.android.cursor.item/channel'),string_attr(scheme,'content'),string_attr(host,'android.media.tv'),string_attr(path,'/passthrough/com.mediatek.AirplayAPK/.AirPlayTvInputService')])+end(data_tag)+end(intent)+end(activity))
+    addition+=start(activity,[string_attr(label,'Favorite Videos'),string_attr(name,'.FavoritesActivity'),bool_attr(exported,False)])+end(activity)
     uses=ix('uses-permission')
     normal_permissions=b''.join(start(uses,[string_attr(name,p)])+end(uses) for p in ('android.permission.INTERNET',))
     while len(blob)%4:blob.append(0)
@@ -37,4 +41,12 @@ def extend_dream(data):
         if t==0x0103 and get('<I',tail,pos+20)[0]==application:insert=pos;break
         pos+=s
     assert insert is not None and app_start is not None
-    body=newpool+tail[:app_start]+normal_permissions+tail[app_start:insert]+addition+tail[insert:];return pack('<HHI',3,8,len(body)+8)+body
+    # Expand the resource map for newly introduced Android attribute names.
+    t,h,mapsz=get('<HHI',tail,0);assert t==0x0180 and h==8
+    ids=list(get('<'+'I'*((mapsz-8)//4),tail,8))
+    for idx,resid in ((scheme,0x01010027),(host,0x01010028),(path,0x0101002a),(mime,0x01010026)):
+        if idx>=len(ids):ids.extend([0]*(idx+1-len(ids)))
+        assert ids[idx] in (0,resid),(idx,ids[idx],resid)
+        ids[idx]=resid
+    newmap=pack('<HHI',0x0180,8,8+4*len(ids))+pack('<'+'I'*len(ids),*ids)
+    body=newpool+newmap+tail[mapsz:app_start]+normal_permissions+tail[app_start:insert]+addition+tail[insert:];return pack('<HHI',3,8,len(body)+8)+body

@@ -4,8 +4,10 @@ import android.app.Activity;
 import android.animation.ValueAnimator;
 import android.app.ActivityManager;
 import android.app.Dialog;
+import android.app.PendingIntent;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.*;
 import android.graphics.drawable.ColorDrawable;
@@ -21,6 +23,7 @@ import android.service.dreams.DreamService;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.View;
+import android.view.KeyEvent;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.animation.AccelerateDecelerateInterpolator;
@@ -32,17 +35,19 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 
-/** Android ambient screensaver. Remote input still exits; no media commands or extra dim layer. */
+/** Android ambient screensaver with explicitly revealed media controls. */
 public final class StandbyDream extends DreamService {
   private Scene scene;
-  @Override public void onAttachedToWindow(){super.onAttachedToWindow();setInteractive(false);setFullscreen(true);setScreenBright(false);scene=new Scene(this);scene.prepareEntrance();setContentView(scene);}
+  @Override public void onAttachedToWindow(){super.onAttachedToWindow();setInteractive(false);setFullscreen(true);setScreenBright(false);scene=new Scene(this);scene.setExitAction(this::wakeUp);scene.setMediaAvailabilityListener(this::setInteractive);scene.prepareEntrance();setContentView(scene);}
+  @Override public boolean dispatchKeyEvent(KeyEvent event){if(isInteractive()&&scene!=null&&scene.handleKey(event))return true;return super.dispatchKeyEvent(event);}
   @Override public void onDreamingStarted(){super.onDreamingStarted();if(scene!=null){scene.start();scene.enter();}}
   @Override public void onDreamingStopped(){if(scene!=null){scene.exit(null);scene.stop(true);}super.onDreamingStopped();}
   @Override public void onDetachedFromWindow(){if(scene!=null){scene.animate().cancel();scene.stop();scene.release();scene=null;}super.onDetachedFromWindow();}
   public static void preview(Activity host){
     Dialog d=new Dialog(host,android.R.style.Theme_Material_NoActionBar_Fullscreen);
-    Scene s=new Scene(host);s.prepareEntrance();d.setContentView(s);d.setOnKeyListener((dialog,key,e)->{if(e.getAction()==android.view.KeyEvent.ACTION_UP)s.exit(d::dismiss);return true;});s.setOnClickListener(v->s.exit(d::dismiss));d.setOnDismissListener(x->{s.animate().cancel();s.stop();s.release();});
+    Scene s=new Scene(host);s.setExitAction(d::dismiss);s.prepareEntrance();d.setContentView(s);d.setOnKeyListener((dialog,key,e)->s.handleKey(e));d.setOnDismissListener(x->{s.animate().cancel();s.stop();s.release();});
     Window w=d.getWindow();if(w!=null){w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.setWindowAnimations(0);}
     s.start();d.show();if(w!=null){w.setLayout(-1,-1);w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);}s.enter();
   }
@@ -114,6 +119,55 @@ public final class StandbyDream extends DreamService {
     }
   }
 
+  /** Thin V4 optical rim; separate stationary render node, so light direction never spins with the art. */
+  private static final class AlbumRim extends View {
+    private final Paint rim=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private LinearGradient vertical,horizontal;
+    private float unit;
+    AlbumRim(Context c){super(c);setFocusable(false);setClickable(false);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);}
+    @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
+      super.onSizeChanged(w,h,oldw,oldh);
+      if(w<=0||h<=0)return;
+      unit=Math.max(.5f,Math.min(w,h)/128f);
+      vertical=new LinearGradient(0,0,0,h,new int[]{0x84ffffff,0x23ffffff,0x1affffff,0x7dffffff},new float[]{0,.27f,.72f,1},Shader.TileMode.CLAMP);
+      horizontal=new LinearGradient(0,0,w,0,new int[]{0x73000000,0,0,0x64000000},new float[]{0,.065f,.935f,1},Shader.TileMode.CLAMP);
+    }
+    @Override protected void onDraw(Canvas c){
+      super.onDraw(c);if(vertical==null||horizontal==null)return;
+      float cx=getWidth()/2f,cy=getHeight()/2f,r=Math.min(cx,cy)-Math.max(1f,unit*.9f);
+      rim.setStyle(Paint.Style.STROKE);rim.setColor(Color.WHITE);rim.setStrokeWidth(Math.max(1f,1.8f*unit));rim.setShader(vertical);c.drawCircle(cx,cy,r,rim);
+      rim.setStrokeWidth(Math.max(1f,1.2f*unit));rim.setShader(horizontal);c.drawCircle(cx,cy,r,rim);rim.setShader(null);
+    }
+  }
+
+  private static final class MediaAction extends View {
+    final int kind;
+    private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path glyph=new Path();
+    private boolean playing;
+    MediaAction(Context c,int kind){
+      super(c);this.kind=kind;setId(View.generateViewId());setClickable(true);setFocusable(true);setFocusableInTouchMode(true);
+      setContentDescription(kind==0?"Previous":kind==1?"Play":kind==2?"Next":kind==3?"Open App":"Dismiss media");
+      setOnFocusChangeListener((v,f)->invalidate());
+    }
+    void setPlaying(boolean value){if(playing==value)return;playing=value;setContentDescription(value?"Pause":"Play");invalidate();}
+    private void triangle(Canvas c,float x,float y,float width,float height,boolean left){
+      glyph.reset();if(left){glyph.moveTo(x+width,y);glyph.lineTo(x,y+height/2);glyph.lineTo(x+width,y+height);}else{glyph.moveTo(x,y);glyph.lineTo(x+width,y+height/2);glyph.lineTo(x,y+height);}glyph.close();c.drawPath(glyph,paint);
+    }
+    @Override protected void onDraw(Canvas c){
+      super.onDraw(c);float w=getWidth(),h=getHeight();if(w<=0||h<=0)return;float unit=h/64f,r=h*.5f;
+      paint.reset();paint.setAntiAlias(true);paint.setStyle(Paint.Style.FILL);paint.setColor(isFocused()?0x78ffffff:0x37435466);
+      c.drawRoundRect(1,1,w-1,h-1,r,r,paint);
+      paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(1f,(isFocused()?2f:1.2f)*unit));paint.setColor(isFocused()?0xf7ffffff:0xa4ecf7ff);c.drawRoundRect(1.5f,1.5f,w-1.5f,h-1.5f,r,r,paint);
+      paint.setStyle(Paint.Style.FILL);paint.setColor(0xffffffff);
+      if(kind==3){paint.setTextSize(h*.31f);paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));paint.setTextAlign(Paint.Align.CENTER);c.drawText("Open App",w*.5f,h*.61f,paint);return;}
+      float cx=w/2f,cy=h/2f,s=h*.34f;
+      if(kind==4){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2.8f*unit);paint.setStrokeCap(Paint.Cap.ROUND);c.drawLine(cx-s*.44f,cy-s*.44f,cx+s*.44f,cy+s*.44f,paint);c.drawLine(cx+s*.44f,cy-s*.44f,cx-s*.44f,cy+s*.44f,paint);return;} if(kind==1){if(playing){float q=s*.25f;c.drawRoundRect(cx-s*.43f,cy-s*.53f,cx-s*.43f+q,cy+s*.53f,2*unit,2*unit,paint);c.drawRoundRect(cx+s*.43f-q,cy-s*.53f,cx+s*.43f,cy+s*.53f,2*unit,2*unit,paint);}else triangle(c,cx-s*.40f,cy-s*.56f,s,1.12f*s,false);}
+      else if(kind==0){c.drawRoundRect(cx-s*.55f,cy-s*.53f,cx-s*.40f,cy+s*.53f,unit,unit,paint);triangle(c,cx-s*.35f,cy-s*.53f,s*.90f,s*1.06f,true);}
+      else{triangle(c,cx-s*.55f,cy-s*.53f,s*.9f,s*1.06f,false);c.drawRoundRect(cx+s*.40f,cy-s*.53f,cx+s*.55f,cy+s*.53f,unit,unit,paint);}
+    }
+  }
+
   static final class Scene extends FrameLayout {
     private final Context app;
     private final SharedPreferences prefs;
@@ -123,16 +177,25 @@ public final class StandbyDream extends DreamService {
     private final GlassClock.DigitLine clockLine=new GlassClock.DigitLine();
     private final RectF photoRect=new RectF();
     private final AlbumIcon album;
+    private final AlbumRim albumRim;
+    private final View mediaHit;
+    private final MediaAction[] actions=new MediaAction[5];
+    private Runnable exitAction;
+    private Consumer<Boolean> availability;
+    private boolean controlsVisible,mediaDismissed; private final Runnable hideMediaControls=()->setControlsVisible(false);
     private float mediaX,mediaY,mediaTextX,mediaTextWidth;
     private int minuteOfHour,albumSide;
     private Bitmap photo,glass,mediaArt;
     private String selectedMode="",requestedKey="",loadedKey="",credit="";
     private int[] palette=DEFAULT_PALETTE;
-    private boolean running,procedural,closing;
+    private boolean running,procedural,closing,backgroundBlack,fadingBlack;
+    private static final long BLACK_AFTER_MS=360000L,BLACK_FADE_MS=600L;
+    private long standbyStarted,blackFadeStarted,blackAfterMs=BLACK_AFTER_MS;
+    private final Runnable blacken=()->beginBlack();
     private long start;
     private int aerialStart,macRequested=-1,loadVersion;
     private long currentMinute=-1;
-    private String clockText="",dateText="";
+    private String clockText="",dateText="",clockFormat="";
 
     private final MediaSessionManager mediaManager;
     private final ComponentName mediaListener;
@@ -146,7 +209,7 @@ public final class StandbyDream extends DreamService {
       @Override public void onSessionDestroyed(){selectMedia();}
     };
     private final Runnable tick=new Runnable(){public void run(){
-      if(!running)return;resolveWallpaper();refreshClock();
+      if(!running)return;if(!backgroundBlack&&!fadingBlack&&SystemClock.elapsedRealtime()-standbyStarted>=blackAfterMs)beginBlack();if(!backgroundBlack&&!fadingBlack)resolveWallpaper();refreshClock();
       if(!listening)selectMedia();invalidate();
       handler.postDelayed(this,Math.min(30000L,Math.max(500L,60000L-System.currentTimeMillis()%60000L)));
     }};
@@ -157,10 +220,94 @@ public final class StandbyDream extends DreamService {
       mediaListener=new ComponentName(app,MediaAccessService.class);
       setContentDescription("Ambient clock, wallpaper and current media");setBackgroundColor(0xff172638);setWillNotDraw(false);setClipChildren(false);setClipToPadding(false);
       album=new AlbumIcon(c);album.setVisibility(View.GONE);addView(album,new FrameLayout.LayoutParams(1,1));
+      albumRim=new AlbumRim(c);albumRim.setVisibility(View.GONE);addView(albumRim,new FrameLayout.LayoutParams(1,1));
+      mediaHit=new View(c);mediaHit.setId(View.generateViewId());mediaHit.setClickable(true);mediaHit.setFocusableInTouchMode(true);mediaHit.setFocusable(true);mediaHit.setVisibility(View.GONE);
+      mediaHit.setContentDescription("Current media; press OK to show controls");mediaHit.setOnClickListener(v->setControlsVisible(!controlsVisible));
+      mediaHit.setOnFocusChangeListener((v,f)->albumRim.setAlpha(f?1f:.83f));addView(mediaHit,new FrameLayout.LayoutParams(1,1));
+      for(int i=0;i<actions.length;i++){final int kind=i;MediaAction button=new MediaAction(c,i);button.setVisibility(View.GONE);button.setFocusable(false);button.setOnClickListener(v->mediaCommand(kind));actions[i]=button;addView(button,new FrameLayout.LayoutParams(1,1));}
+      for(int i=0;i<actions.length;i++){actions[i].setNextFocusUpId(mediaHit.getId());actions[i].setNextFocusLeftId(actions[Math.max(0,i-1)].getId());actions[i].setNextFocusRightId(actions[Math.min(actions.length-1,i+1)].getId());actions[i].setNextFocusDownId(actions[i].getId());}
+      setFocusable(false);setOnClickListener(v->{if(controlsVisible)setControlsVisible(false);else requestExit();});
+    }
+    void setExitAction(Runnable action){exitAction=action;}
+    void setMediaAvailabilityListener(Consumer<Boolean> listener){availability=listener;}
+    private void requestExit(){
+      if(exitAction==null)return;
+      if(getContext() instanceof Activity)exit(exitAction);else exitAction.run();
+    }
+    private boolean systemKey(int key){
+      return key==KeyEvent.KEYCODE_HOME||key==KeyEvent.KEYCODE_POWER||key==KeyEvent.KEYCODE_SLEEP||key==KeyEvent.KEYCODE_WAKEUP||
+        key==KeyEvent.KEYCODE_VOLUME_UP||key==KeyEvent.KEYCODE_VOLUME_DOWN||key==KeyEvent.KEYCODE_VOLUME_MUTE||key==KeyEvent.KEYCODE_MUTE;
+    }
+    private boolean mediaNavigation(int key){
+      return key==KeyEvent.KEYCODE_DPAD_UP||key==KeyEvent.KEYCODE_DPAD_DOWN||key==KeyEvent.KEYCODE_DPAD_LEFT||key==KeyEvent.KEYCODE_DPAD_RIGHT||
+        key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER||key==KeyEvent.KEYCODE_BUTTON_A;
+    }
+    boolean handleKey(KeyEvent e){
+      int key=e.getKeyCode();
+      if(systemKey(key))return false;
+      if(key==KeyEvent.KEYCODE_BACK||key==KeyEvent.KEYCODE_ESCAPE){if(e.getAction()==KeyEvent.ACTION_UP)requestExit();return true;}
+      if(mediaHit.getVisibility()==View.VISIBLE&&mediaNavigation(key)){if(controlsVisible&&e.getAction()==KeyEvent.ACTION_DOWN)armMediaHide();
+        if(e.getAction()==KeyEvent.ACTION_DOWN&&findFocus()==null)mediaHit.requestFocus();
+        return false; // Let standard Android focus/OK dispatch operate.
+      }
+      if(e.getAction()==KeyEvent.ACTION_UP)requestExit();
+      return true;
+    }
+    private void mediaAvailable(boolean available){
+      available=available&&!mediaDismissed;if(availability!=null)availability.accept(available);
+      if(!available){setControlsVisible(false);mediaHit.setVisibility(View.GONE);return;}
+      boolean first=mediaHit.getVisibility()!=View.VISIBLE;
+      mediaHit.setVisibility(View.VISIBLE);
+      mediaHit.setContentDescription("Current media: "+mediaTitle+". Press OK to "+(controlsVisible?"hide":"show")+" controls");
+      if(first&&!controlsVisible)mediaHit.requestFocus();
+    }
+    private void armMediaHide(){handler.removeCallbacks(hideMediaControls);if(controlsVisible)handler.postDelayed(hideMediaControls,5000L);}
+    private void setControlsVisible(boolean show){
+      show=show&&running&&!mediaDismissed&&media!=null&&!mediaTitle.isEmpty();handler.removeCallbacks(hideMediaControls);
+      if(controlsVisible==show){if(show)armMediaHide();return;}controlsVisible=show;if(show)armMediaHide();
+      for(MediaAction button:actions){button.setVisibility(show?View.VISIBLE:View.GONE);button.setFocusable(show);button.setFocusableInTouchMode(show);}
+      mediaHit.setNextFocusDownId(show?actions[1].getId():mediaHit.getId());
+      mediaHit.setContentDescription("Current media: "+mediaTitle+". Press OK to "+(show?"hide":"show")+" controls");
+      if(show){actions[1].requestFocus();}else if(mediaHit.getVisibility()==View.VISIBLE)mediaHit.requestFocus();
+      requestLayout();
+    }
+    private void mediaCommand(int kind){
+      if(!controlsVisible||media==null)return;armMediaHide();if(kind==4){mediaDismissed=true;clearMedia();return;}
+      MediaController current=media;
+      if(kind==3){
+        Runnable launch=()->{
+          try{PendingIntent intent=current.getSessionActivity();if(intent!=null){intent.send();return;}}
+          catch(PendingIntent.CanceledException|RuntimeException ignored){}
+          try{Intent intent=app.getPackageManager().getLeanbackLaunchIntentForPackage(current.getPackageName());if(intent==null)intent=app.getPackageManager().getLaunchIntentForPackage(current.getPackageName());if(intent!=null){intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);getContext().startActivity(intent);return;}}
+          catch(RuntimeException ignored){}
+          android.util.Log.w("StandbyDream","Media app launch unavailable");
+        };
+        if(getContext() instanceof Activity)exit(()->{if(exitAction!=null)exitAction.run();launch.run();});
+        else{if(exitAction!=null)exitAction.run();launch.run();}
+        return;
+      }
+      try{
+        MediaController.TransportControls transport=current.getTransportControls();PlaybackState state=current.getPlaybackState();
+        if(kind==0)transport.skipToPrevious();else if(kind==2)transport.skipToNext();
+        else if(state!=null&&state.getState()==PlaybackState.STATE_PLAYING)transport.pause();else transport.play();
+      }catch(RuntimeException ignored){}
     }
     void start(){
-      if(running)return;running=true;start=SystemClock.elapsedRealtime();aerialStart=Math.max(0,homeStateInt(15,"photo"))%3;
+      if(running)return;mediaDismissed=false;running=true;standbyStarted=SystemClock.elapsedRealtime();start=standbyStarted;backgroundBlack=false;fadingBlack=false;blackFadeStarted=0;handler.removeCallbacks(blacken);blackAfterMs=android.provider.Settings.System.getInt(app.getContentResolver(),android.provider.Settings.System.SCREEN_OFF_TIMEOUT,360000)==60000 && android.provider.Settings.Secure.getInt(app.getContentResolver(),"sleep_timeout",900000)==180000 ? 60000L : BLACK_AFTER_MS;handler.postDelayed(blacken,blackAfterMs);aerialStart=Math.max(0,homeStateInt(15,"photo"))%3;
       currentMinute=-1;resolveWallpaper();refreshClock();selectMedia();handler.removeCallbacks(tick);handler.postDelayed(tick,1000);
+    }
+    private void beginBlack(){
+      if(!running||backgroundBlack||fadingBlack)return;
+      // Cancel/ignore pending wallpaper work. Only the foreground clock and media survive.
+      loadVersion++;requestedKey="";macRequested=-1;credit="";
+      handler.removeCallbacks(blacken);
+      if(!motionEnabled()){finishBlack();invalidate();return;}
+      fadingBlack=true;blackFadeStarted=SystemClock.elapsedRealtime();invalidate();
+    }
+    private void finishBlack(){
+      fadingBlack=false;backgroundBlack=true;
+      // RenderThread may still reference the previous frame; let GC reclaim these safely.
+      photo=null;glass=null;loadedKey="";requestedKey="";credit="";
     }
     void prepareEntrance(){closing=false;setAlpha(.18f);setScaleX(.985f);setScaleY(.985f);}
     private boolean motionEnabled(){return Build.VERSION.SDK_INT<26||ValueAnimator.areAnimatorsEnabled();}
@@ -176,9 +323,9 @@ public final class StandbyDream extends DreamService {
     }
     void stop(){stop(false);}
     void stop(boolean preserveVisual){
-      if(!running)return;running=false;loadVersion++;requestedKey="";handler.removeCallbacks(tick);macRequested=-1;
+      if(!running)return;running=false;handler.removeCallbacks(hideMediaControls);loadVersion++;requestedKey="";handler.removeCallbacks(tick);handler.removeCallbacks(blacken);macRequested=-1;
       if(listening&&mediaManager!=null){try{mediaManager.removeOnActiveSessionsChangedListener(sessions);}catch(Exception ignored){}listening=false;}
-      setMedia(null);album.setSpinning(false);if(!preserveVisual)clearMedia();
+      setMedia(null);album.setSpinning(false);if(availability!=null)availability.accept(false);if(!preserveVisual)clearMedia();
     }
     void release(){
       // RenderThread can still own the previous frame. Drop references rather than recycling displayed bitmaps.
@@ -260,6 +407,7 @@ public final class StandbyDream extends DreamService {
     }
 
     private void resolveWallpaper(){
+      if(!running||backgroundBlack||fadingBlack)return;
       String mode=prefs.getString("wallpaper","Dusk");
       if(!mode.equals(selectedMode)){
         selectedMode=mode;procedural="Procedural".equals(mode);palette=paletteFor(mode);
@@ -321,9 +469,9 @@ public final class StandbyDream extends DreamService {
       media=next;mediaIdentity="";mediaArt=null;
       if(media!=null&&running)try{media.registerCallback(mediaCallbacks,handler);}catch(Exception ignored){}
     }
-    private void clearMedia(){mediaTitle="";mediaArtist="";mediaState="";mediaIdentity="";mediaArt=null;album.setArtwork(null);album.setSpinning(false);album.setVisibility(View.GONE);requestLayout();invalidate();}
+    private void clearMedia(){mediaTitle="";mediaArtist="";mediaState="";mediaIdentity="";mediaArt=null;album.setArtwork(null);album.setSpinning(false);album.setVisibility(View.GONE);albumRim.setVisibility(View.GONE);mediaAvailable(false);requestLayout();invalidate();}
     private static String str(CharSequence c){return c==null?"":c.toString();}
-    private void refreshMedia(){
+    private void refreshMedia(){if(mediaDismissed)return;
       if(!running||media==null){clearMedia();return;}
       MediaMetadata m=media.getMetadata();PlaybackState p=media.getPlaybackState();
       if(m==null||p==null){clearMedia();return;}
@@ -346,14 +494,13 @@ public final class StandbyDream extends DreamService {
           mediaArt=Bitmap.createScaledBitmap(raw,Math.max(1,Math.round(raw.getWidth()*scale)),Math.max(1,Math.round(raw.getHeight()*scale)),true);
         }catch(Exception|OutOfMemoryError ignored){}
       }
-      mediaTitle=title;mediaArtist=artist;mediaState=state==PlaybackState.STATE_PAUSED?"PAUSED":state==PlaybackState.STATE_BUFFERING?"BUFFERING":"NOW PLAYING";album.setArtwork(mediaArt);album.setVisibility(View.VISIBLE);album.setSpinning(state==PlaybackState.STATE_PLAYING&&running);requestLayout();invalidate();
+      mediaTitle=title;mediaArtist=artist;mediaState=state==PlaybackState.STATE_PAUSED?"PAUSED":state==PlaybackState.STATE_BUFFERING?"BUFFERING":"NOW PLAYING";album.setArtwork(mediaArt);album.setVisibility(View.VISIBLE);albumRim.setVisibility(View.VISIBLE);album.setSpinning(state==PlaybackState.STATE_PLAYING&&running);actions[1].setPlaying(state==PlaybackState.STATE_PLAYING);long supported=p.getActions();actions[0].setAlpha((supported&PlaybackState.ACTION_SKIP_TO_PREVIOUS)!=0?1f:.55f);actions[2].setAlpha((supported&PlaybackState.ACTION_SKIP_TO_NEXT)!=0?1f:.55f);mediaAvailable(true);requestLayout();invalidate();
     }
 
     private void refreshClock(){
-      long minute=System.currentTimeMillis()/60000L;if(minute==currentMinute && !clockText.isEmpty())return;
+      String format=prefs.getString("clock","24");long minute=System.currentTimeMillis()/60000L;if(minute==currentMinute && !clockText.isEmpty()&&format.equals(clockFormat))return;clockFormat=format;
       currentMinute=minute;Date now=new Date();
-      String format=prefs.getString("clock","24");
-      clockText=new SimpleDateFormat("12".equals(format)?"h:mm":"HH:mm",Locale.getDefault()).format(now);
+      clockText=new SimpleDateFormat("12".equals(format)?"h:mm a":"HH:mm",Locale.getDefault()).format(now);
       dateText=new SimpleDateFormat("EEE MMM d",Locale.getDefault()).format(now);minuteOfHour=Calendar.getInstance().get(Calendar.MINUTE);requestLayout();
     }
     void cover(Bitmap b,int width,int height,RectF dest){float s=Math.max(width/(float)b.getWidth(),height/(float)b.getHeight());float w=b.getWidth()*s,h=b.getHeight()*s;dest.set((width-w)/2,(height-h)/2,(width+w)/2,(height+h)/2);}
@@ -382,7 +529,10 @@ public final class StandbyDream extends DreamService {
       super.onMeasure(widthSpec,heightSpec);
       albumSide=Math.max(1,Math.round(getMeasuredHeight()*.119f));
       int exact=View.MeasureSpec.makeMeasureSpec(albumSide,View.MeasureSpec.EXACTLY);
-      album.measure(exact,exact);
+      album.measure(exact,exact);albumRim.measure(exact,exact);
+      int h=getMeasuredHeight(),d=Math.max(1,Math.round(h*.064f)),openWidth=Math.max(d,Math.round(h*.17f));
+      for(MediaAction button:actions)button.measure(View.MeasureSpec.makeMeasureSpec(button.kind==3?openWidth:d,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(d,View.MeasureSpec.EXACTLY));
+      mediaHit.measure(View.MeasureSpec.makeMeasureSpec(Math.max(1,Math.round(getMeasuredWidth()*.68f)),View.MeasureSpec.AT_MOST),exact);
     }
     @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
       super.onLayout(changed,l,t,r,b);
@@ -399,6 +549,12 @@ public final class StandbyDream extends DreamService {
       float group=side+labelGap+mediaTextWidth,dx=(minuteOfHour%5-2)*w*.003f,dy=(minuteOfHour%7-3)*h*.003f;
       mediaX=(w-group)/2+dx;mediaY=h*.77f+dy;mediaTextX=mediaX+side+labelGap;
       album.layout(Math.round(mediaX),Math.round(mediaY),Math.round(mediaX)+albumSide,Math.round(mediaY)+albumSide);
+      albumRim.layout(album.getLeft(),album.getTop(),album.getRight(),album.getBottom());
+      int hitLeft=Math.round(mediaX-h*.008f),hitTop=Math.round(mediaY-h*.008f),hitWidth=Math.round(group+h*.016f),hitHeight=Math.round(side+h*.016f);
+      mediaHit.measure(View.MeasureSpec.makeMeasureSpec(hitWidth,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(hitHeight,View.MeasureSpec.EXACTLY));mediaHit.layout(hitLeft,hitTop,hitLeft+hitWidth,hitTop+hitHeight);
+      int gap=Math.round(h*.011f),diameter=actions[0].getMeasuredWidth(),total=diameter*4+actions[3].getMeasuredWidth()+gap*4;
+      int bx=Math.round((w-total)/2f+dx),by=Math.min(h-diameter-Math.round(h*.025f),Math.round(mediaY+side+h*.012f));
+      for(MediaAction action:actions){int bw=action.getMeasuredWidth();action.layout(bx,by,bx+bw,by+diameter);bx+=bw+gap;}
     }
     private void drawMedia(Canvas c,int w,int h,float dx,float dy){
       if(mediaTitle.isEmpty())return;
@@ -412,7 +568,17 @@ public final class StandbyDream extends DreamService {
     @Override protected void onDraw(Canvas c){
       super.onDraw(c);int w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
       p.reset();p.setAntiAlias(true);p.setFilterBitmap(true);
-      if(photo!=null&&!photo.isRecycled()){cover(photo,w,h,photoRect);c.drawBitmap(photo,null,photoRect,p);}else drawGradient(c,w,h);
+      if(backgroundBlack)c.drawColor(Color.BLACK);
+      else{
+        if(photo!=null&&!photo.isRecycled()){cover(photo,w,h,photoRect);c.drawBitmap(photo,null,photoRect,p);}else drawGradient(c,w,h);
+        if(fadingBlack){
+          float f=Math.max(0f,Math.min(1f,(SystemClock.elapsedRealtime()-blackFadeStarted)/(float)BLACK_FADE_MS));
+          float ease=f*f*(3f-2f*f);
+          // Cover only the wallpaper, before drawing the bright neutral clock/media.
+          p.setShader(null);p.setColor(Color.argb(Math.round(255f*ease),0,0,0));c.drawRect(0,0,w,h,p);
+          if(f>=1f)finishBlack();
+        }
+      }
       // No full-screen contrast or tint layer: match the chosen Home wallpaper's actual image.
       refreshClock();
       int minute=minuteOfHour;float dx=(minute%5-2)*w*.003f,dy=(minute%7-3)*h*.003f;
@@ -426,7 +592,7 @@ public final class StandbyDream extends DreamService {
       if(credit!=null&&!credit.isEmpty()){
         p.reset();p.setAntiAlias(true);p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setColor(0xbbffffff);p.setTextSize(h*.014f);p.setTextAlign(Paint.Align.RIGHT);p.setShadowLayer(h*.002f,0,h*.001f,0xcc172638);c.drawText(truncate(credit,w*.82f,h*.014f),w-h*.02f,h-h*.024f,p);p.clearShadowLayer();
       }
-      if(running&&isShown()){if(clockLine.animating())postInvalidateOnAnimation();else if(procedural)postInvalidateDelayed(125);}
+      if(running&&isShown()){if(clockLine.animating())postInvalidateOnAnimation();else if(fadingBlack)postInvalidateDelayed(83L);else if(procedural&&!backgroundBlack)postInvalidateDelayed(125);}
     }
   }
 }

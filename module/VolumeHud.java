@@ -30,6 +30,8 @@ public final class VolumeHud {
     private static final String MUTE="android.media.STREAM_MUTE_CHANGED_ACTION";
     private static final String MASTER_MUTE="android.media.MASTER_MUTE_CHANGED_ACTION";
     private static final String STREAM_EXTRA="android.media.EXTRA_VOLUME_STREAM_TYPE";
+    private static final String VALUE_EXTRA="android.media.EXTRA_VOLUME_STREAM_VALUE";
+    private static final String PREV_EXTRA="android.media.EXTRA_PREV_VOLUME_STREAM_VALUE";
     private VolumeHud(){}
 
     /** Existing, user-enabled service calls this after Android binds it. */
@@ -75,8 +77,8 @@ public final class VolumeHud {
         final AudioManager audio;
         final WindowManager wm;
         HudView view;
-        boolean hiding,receiverRegistered,observerRegistered,baseline;
-        int lastVolume;
+        boolean receiverRegistered,observerRegistered,baseline;
+        int lastVolume,lastPercent,lastMin,lastMax;
         boolean lastMute;
         SoundPool feedbackPool;
         int feedbackSample;
@@ -84,7 +86,7 @@ public final class VolumeHud {
         long lastFeedbackAt=-1000L;
         final Runnable delayedRead=()->sample(true);
         final Runnable delayedRead2=()->sample(true);
-        final Runnable hide=()->fadeOut();
+        final Runnable hide=()->removeOverlay();
         final BroadcastReceiver receiver=new BroadcastReceiver(){
             @Override public void onReceive(Context context,Intent intent){
                 if(intent==null)return;
@@ -92,8 +94,10 @@ public final class VolumeHud {
                 if((VOLUME.equals(action)||MUTE.equals(action))&&
                         intent.getIntExtra(STREAM_EXTRA,-1)!=STREAM)return;
                 if(!VOLUME.equals(action)&&!MUTE.equals(action)&&!MASTER_MUTE.equals(action))return;
-                // Broadcasts only wake sampling: never trust volume data from an intent.
-                observe();
+                // Only the AudioManager reading determines displayed volume.
+                // Matching vendor reports can also extend the native mask lifetime.
+                if(VOLUME.equals(action))observeVolumeBroadcast(intent);
+                else observe();
             }
         };
         final ContentObserver observer=new ContentObserver(handler){
@@ -170,6 +174,32 @@ public final class VolumeHud {
             SoundPool pool=feedbackPool;feedbackPool=null;feedbackReady=false;feedbackSample=0;
             if(pool!=null)try{pool.setOnLoadCompleteListener(null);pool.release();}catch(RuntimeException ignored){}
         }
+        void observeVolumeBroadcast(Intent event){
+            final int reported=event.getIntExtra(VALUE_EXTRA,Integer.MIN_VALUE);
+            final int previous=event.getIntExtra(PREV_EXTRA,Integer.MIN_VALUE);
+            boolean plausible=baseline&&reported>=lastMin&&reported<=lastMax&&
+                    previous>=lastMin&&previous<=lastMax;
+            // Hisense's ARC controller can start the stock panel before the
+            // AudioManager change is visible. Pre-arm the opaque cover on a
+            // plausible changed report, rendering the previous *actual* sample;
+            // the normal sample immediately below becomes authoritative.
+            if(view==null&&plausible&&previous==lastVolume&&reported!=previous&&showOverlay()){
+                view.update(lastPercent,lastMute);stayVisible();
+            }
+            observe();
+            // Native flags=257 extends its lifetime even for an unchanged ARC
+            // report. Do likewise without triggering the sound or changing volume.
+            if(view!=null&&plausible)stayVisible();
+            // A physical press at an endpoint may report the same value. Only
+            // this measured vendor's ARC-tagged report may create an unchanged
+            // endpoint mask, and only when verified against actual sampled volume.
+            boolean arcReport=event.getBooleanExtra("isSkipSetAudioPortGain",false)
+                    &&event.getIntExtra("device",0)==0x40000;
+            if(view==null&&arcReport&&plausible&&reported==previous&&reported==lastVolume
+                    &&(lastPercent==0||lastPercent==100)&&showOverlay()){
+                view.update(lastPercent,lastMute);stayVisible();
+            }
+        }
         void observe(){
             sample(true);
             // ARC reports volume asynchronously; re-read after delivery settles.
@@ -186,9 +216,10 @@ public final class VolumeHud {
                 if(max<=min)return;
                 boolean volumeStep=baseline&&lastVolume!=val;
                 boolean changed=baseline&&(volumeStep||lastMute!=mute);
-                lastVolume=val;lastMute=mute;baseline=true;
-                if(!show||!changed)return;
+                lastVolume=val;lastMute=mute;lastMin=min;lastMax=max;baseline=true;
                 int percent=Math.max(0,Math.min(100,Math.round((val-min)*100f/(max-min))));
+                lastPercent=percent;
+                if(!show||!changed)return;
                 if(!showOverlay())return;
                 view.update(percent,mute);
                 if(volumeStep)playFeedback(percent,mute);
@@ -216,9 +247,7 @@ public final class VolumeHud {
                 lp.x=634;lp.y=962;
                 lp.setTitle("muhahahOS volume");
                 try{wm.addView(v,lp);}catch(RuntimeException e){Log.w("VolumeHud","Overlay unavailable",e);return false;}
-                view=v;hiding=false;
-            }else if(hiding){
-                view.animate().cancel();hiding=false;view.setAlpha(1f);
+                view=v;
             }
             return true;
         }
@@ -230,21 +259,16 @@ public final class VolumeHud {
                     AccessibilityManager am=(AccessibilityManager)service.getSystemService(Context.ACCESSIBILITY_SERVICE);
                     if(am!=null)timeout=am.getRecommendedTimeoutMillis(3000,AccessibilityManager.FLAG_CONTENT_CONTROLS);
                 }
-                // Native row uses a three-second timeout plus a 250ms exit.
-                // Keep the cover opaque until that normal fade has completed.
-                handler.postDelayed(hide,Math.max(3000,timeout)+300);
+                // Native row uses a 3s timeout plus a 250ms exit, and ARC's
+                // final duplicate callback may arrive late. Keep the cover
+                // fully opaque through the exit with a 650ms additional margin.
+                // Do not animate window alpha: that would unmask native pixels.
+                handler.postDelayed(hide,Math.max(3000,timeout)+900);
             }
-        }
-        void fadeOut(){
-            if(view==null)return;
-            final HudView closing=view;hiding=true;
-            closing.animate().alpha(0f).setDuration(120)
-                    .setInterpolator(new AccelerateInterpolator())
-                    .withEndAction(()->{if(hiding&&view==closing)removeOverlay();}).start();
         }
         void removeOverlay(){
             handler.removeCallbacks(hide);
-            HudView old=view;view=null;hiding=false;
+            HudView old=view;view=null;
             if(old!=null){
                 old.animate().cancel();
                 try{wm.removeViewImmediate(old);}catch(RuntimeException ignored){}

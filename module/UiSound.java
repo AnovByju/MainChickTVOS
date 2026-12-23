@@ -21,6 +21,7 @@ import android.view.Window;
 import android.view.ViewParent;
 import android.widget.AdapterView;
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -64,6 +65,11 @@ public final class UiSound {
         } catch(RuntimeException e){android.util.Log.d("UiSound","Dialog sound unavailable",e);}
     }
 
+    /** Called only after the launcher successfully dispatches an app's launch intent. */
+    public static void launch(Activity host){
+        Player p=PLAYERS.get(host);if(p!=null)p.playLaunch();
+    }
+
     public static void pause(Activity host){
         Player p=PLAYERS.get(host);if(p!=null)p.active=false;
     }
@@ -90,10 +96,10 @@ public final class UiSound {
         final Context app;
         final AudioManager audio;
         SoundPool pool;
-        int focusId,clickId;
-        volatile boolean focusReady,clickReady;
+        int focusId,clickId,launchId;
+        volatile boolean focusReady,clickReady,launchReady;
         boolean active,failed;
-        long lastSound,lastClick;
+        long lastSound,lastClick,lastLaunch;
         Player(Context app){this.app=app;audio=(AudioManager)app.getSystemService(Context.AUDIO_SERVICE);}
         void prepare(){
             if(pool!=null||failed)return;
@@ -106,10 +112,12 @@ public final class UiSound {
                     if(sp!=pool||status!=0)return;
                     if(id==focusId)focusReady=true;
                     if(id==clickId)clickReady=true;
-                    if(focusReady&&clickReady)android.util.Log.i("UiSound","UI sounds loaded");
+                    if(id==launchId)launchReady=true;
+                    if(focusReady&&clickReady&&launchReady)android.util.Log.i("UiSound","UI sounds loaded");
                 });
                 try(AssetFileDescriptor f=app.getAssets().openFd("ui-sounds/focus.wav")){focusId=pool.load(f,1);}
                 try(AssetFileDescriptor f=app.getAssets().openFd("ui-sounds/click.wav")){clickId=pool.load(f,1);}
+                try(AssetFileDescriptor f=app.getAssets().openFd("ui-sounds/launch.wav")){launchId=pool.load(f,1);}catch(Exception e){android.util.Log.w("UiSound","Launch sound unavailable",e);}
             }catch(Exception e){failed=true;release();android.util.Log.w("UiSound","UI sound assets unavailable",e);}
         }
         boolean allowed(){
@@ -134,8 +142,17 @@ public final class UiSound {
                 return true;
             }catch(RuntimeException e){return false;}
         }
+        void playLaunch(){
+            // Mark even if muted, so the dispatch wrapper never emits a second generic click.
+            long now=SystemClock.uptimeMillis();if(now-lastLaunch<95)return;
+            lastLaunch=now;
+            if(!allowed()||!launchReady)return;
+            try{
+                if(pool.play(launchId,.23f,.23f,3,0,1f)!=0)lastSound=now;
+            }catch(RuntimeException ignored){}
+        }
         void release(){
-            active=false;focusReady=false;clickReady=false;
+            active=false;focusReady=false;clickReady=false;launchReady=false;
             if(pool!=null){pool.release();pool=null;}
         }
     }
@@ -152,7 +169,7 @@ public final class UiSound {
         AdapterView<?> pressedAdapter;
         int pressedPosition=AdapterView.INVALID_POSITION,pressedKey=-1;
         long pressedAt;
-        boolean repeatLong;
+        boolean repeatLong,pressedHomeApp,touchHomeApp;
         float downX,downY;
         long downAt;
         boolean touchMoved;
@@ -232,8 +249,26 @@ public final class UiSound {
             }
         }
 
+        boolean isHomeApp(View v){
+            // Our MainActivity gives app tiles the package tag from its rowApps list.
+            // Do not classify settings, dialogs, network, inputs or an add tile as a launch.
+            if(!(original instanceof Activity)||v==null)return false;
+            try {
+                Field field=original.getClass().getDeclaredField("rowApps");
+                field.setAccessible(true);Object value=field.get(original);
+                if(!(value instanceof java.util.List))return false;
+                java.util.List<?> apps=(java.util.List<?>)value;
+                for(View item=v;item!=null;){
+                    Object tag=item.getTag();
+                    if(tag instanceof String&&apps.contains(tag))return true;
+                    if(item==decor)break;
+                    ViewParent parent=item.getParent();item=parent instanceof View?(View)parent:null;
+                }
+            }catch(Exception ignored){}
+            return false;
+        }
         void resetPressed(){
-            pressed=null;pressedAdapter=null;pressedPosition=AdapterView.INVALID_POSITION;pressedKey=-1;repeatLong=false;
+            pressed=null;pressedAdapter=null;pressedPosition=AdapterView.INVALID_POSITION;pressedKey=-1;repeatLong=false;pressedHomeApp=false;
         }
         void startKey(KeyEvent event){
             if(event.getRepeatCount()!=0){
@@ -247,7 +282,7 @@ public final class UiSound {
                 pressedAdapter=adapter;pressedPosition=adapter.getSelectedItemPosition();pressed=adapter;
             }else if(actionable(focused))pressed=focused;
             if(pressed!=null){
-                pressedKey=event.getKeyCode();pressedAt=event.getDownTime();
+                pressedKey=event.getKeyCode();pressedAt=event.getDownTime();pressedHomeApp=isHomeApp(pressed);
                 if(player.clickAvailable())pressed.setSoundEffectsEnabled(false);
             }
         }
@@ -267,6 +302,7 @@ public final class UiSound {
                 // Long-press actions own the gesture; do not add a second click on release.
                 if(matched && pressed.isLongClickable() && (repeatLong||event.getEventTime()-pressedAt>=ViewConfiguration.getLongPressTimeout()))matched=false;
             }
+            if(matched&&pressedHomeApp)matched=false;
             resetPressed();
             return matched;
         }
@@ -284,7 +320,7 @@ public final class UiSound {
             if(action==MotionEvent.ACTION_DOWN){
                 clearNavigation();resetPressed();
                 downX=e.getRawX();downY=e.getRawY();downAt=e.getEventTime();touchMoved=false;
-                touchTarget=target(decor,Math.round(downX),Math.round(downY));
+                touchTarget=target(decor,Math.round(downX),Math.round(downY));touchHomeApp=isHomeApp(touchTarget);
                 if(touchTarget!=null&&player.clickAvailable())touchTarget.setSoundEffectsEnabled(false);
             }else if(action==MotionEvent.ACTION_MOVE){
                 int slop=ViewConfiguration.get(decor.getContext()).getScaledTouchSlop();
@@ -292,6 +328,7 @@ public final class UiSound {
             }else if(action==MotionEvent.ACTION_UP){
                 boolean candidate=!touchMoved&&e.getEventTime()-downAt<ViewConfiguration.getLongPressTimeout()&&actionable(touchTarget)&&
                     touchTarget==target(decor,Math.round(e.getRawX()),Math.round(e.getRawY()));
+                if(candidate&&touchHomeApp)candidate=false;
                 touchTarget=null;
                 return candidate;
             }else if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN){touchTarget=null;touchMoved=true;}
@@ -313,14 +350,13 @@ public final class UiSound {
                     }else if("dispatchTouchEvent".equals(method.getName())&&args[0] instanceof MotionEvent)clickCandidate=touch((MotionEvent)args[0]);
                 }catch(RuntimeException ignored){}
             }
+            // The matching, uncanceled release already validated its original actionable target.
+            // Start the sound before dispatch, rather than waiting for expensive app/UI work.
+            if(clickCandidate)try{player.play(true);}catch(RuntimeException ignored){}
             Object result;
             try{result=method.invoke(original,args);}
             catch(InvocationTargetException e){throw e.getCause();}
-            try{
-                // Confirm dispatch consumed the matched release, never sound on initial press.
-                if(clickCandidate&&Boolean.TRUE.equals(result))player.play(true);
-                if(directionDown)checkSelection();
-            }catch(RuntimeException ignored){}
+            try{if(directionDown)checkSelection();}catch(RuntimeException ignored){}
             return result;
         }
     }

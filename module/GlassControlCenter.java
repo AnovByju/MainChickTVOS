@@ -175,6 +175,8 @@ public final class GlassControlCenter {
   private void openPrimary(){
     int x=sw-px(690),y=px(80),top=y+px(84),gap=px(16),cw=px(302),row=px(128),right=x+cw+gap;
     TextView heading=new TextView(host);heading.setText("Control Center");heading.setTextColor(WHITE);heading.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(39));heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));heading.setGravity(Gravity.CENTER_VERTICAL);place(heading,x,y,px(622),px(64));
+    TextView clockStyle=new TextView(host);clockStyle.setText("Aa");clockStyle.setTextColor(WHITE);clockStyle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(29));clockStyle.setGravity(Gravity.CENTER);clockStyle.setTypeface(Typeface.create("sans-serif-medium",0));clockStyle.setId(View.generateViewId());clockStyle.setFocusable(true);clockStyle.setFocusableInTouchMode(true);clockStyle.setClickable(true);clockStyle.setContentDescription("Clock font and Home clock size");clockStyle.setOnClickListener(v->afterClose(()->ClockStylePicker.show(host)));place(clockStyle,sw-px(385),y+px(5),px(102),px(54));HomeGlass.applyPane(host,clockStyle,27);
+
     Tile power=tile(x,top,cw,2*row+gap,"bigDisplay","Display","Picture settings",this::picture);
     network=tile(right,top,cw,row,"wifi","Wi-Fi",wifi(),()->openSetting(Settings.ACTION_WIFI_SETTINGS));
     Tile focus=tile(right,top+row+gap,cw,row,"bluetooth","Bluetooth","Pair devices",()->openSetting("android.bluetooth.devicepicker.action.LAUNCH"));
@@ -190,7 +192,7 @@ public final class GlassControlCenter {
     int bottom=y4+diam+gap+px(118)+gap;
     Tile apps=tile(x,bottom,cw,px(92),"apps","Apps","Add to Home",()->afterClose(()->{try{Method m=host.getClass().getDeclaredMethod("showAddMenu",int.class);m.setAccessible(true);m.invoke(host,-1);}catch(Exception ex){Toast.makeText(host,"App picker unavailable",Toast.LENGTH_SHORT).show();}}));
     Tile tv=tile(right,bottom,cw,px(92),"settings","Settings","TV settings",()->openSetting(Settings.ACTION_SETTINGS));
-    for(Tile t:items)t.setId(View.generateViewId());
+    for(Tile t:items)t.setId(View.generateViewId());power.setNextFocusUpId(clockStyle.getId());clockStyle.setNextFocusDownId(power.getId());clockStyle.setNextFocusRightId(network.getId());
     link(power,0,audioTile,network,0);link(network,0,focus,0,power);link(focus,network,timer,0,power);link(audioTile,power,game,timer,0);link(timer,focus,guard,0,audioTile);
     link(game,audioTile,extras,access,0);link(access,audioTile,extras,guard,game);link(guard,timer,extras,search,access);link(search,timer,extras,0,guard);link(extras,access,apps,0,0);link(apps,extras,0,tv,0);link(tv,extras,0,0,apps);
     finishOpen(network);

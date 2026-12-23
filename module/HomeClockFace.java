@@ -6,6 +6,7 @@ import android.graphics.*;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
+import android.view.ViewGroup;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
@@ -21,7 +22,7 @@ final class HomeClockFace extends View {
   String time="", date="", format="";
   long minute=Long.MIN_VALUE;
   int style=-1;
-  final SharedPreferences.OnSharedPreferenceChangeListener styleListener=(sp,key)->{if(GlassClock.STYLE_PREF.equals(key)||"clock".equals(key))refresh();};
+  final SharedPreferences.OnSharedPreferenceChangeListener styleListener=(sp,key)->{if(GlassClock.STYLE_PREF.equals(key)||GlassClock.HOME_SIZE_PREF.equals(key)||"clock".equals(key))refresh();};
   float unit=-1, dateBaseline;
   final Runnable tick=new Runnable(){
     public void run(){
@@ -45,11 +46,22 @@ final class HomeClockFace extends View {
   }
   private void refresh(){
     if(updateText())invalidate();
+    resizeClock();
+  }
+  private void resizeClock(){
+    float u=host.getResources().getDisplayMetrics().widthPixels/1920f*GlassClock.getHomeSize(host)/100f;
+    int width=Math.round(330*u),height=Math.round(144*u);
+    ViewGroup.LayoutParams lp=getLayoutParams();
+    if(lp!=null&&(lp.width!=width||lp.height!=height)){lp.width=width;lp.height=height;setLayoutParams(lp);}
+    if(getParent() instanceof View){
+      View parent=(View)getParent();ViewGroup.LayoutParams pp=parent.getLayoutParams();
+      if(pp!=null&&pp.height!=height){pp.height=height;parent.setLayoutParams(pp);}
+    }
   }
   private boolean updateText(){
     final long now=System.currentTimeMillis(), m=now/60000;
     final String pref=host.getSharedPreferences("config",0).getString("clock","24");
-    final float u=host.getResources().getDisplayMetrics().widthPixels/1920f;
+    final float u=host.getResources().getDisplayMetrics().widthPixels/1920f*GlassClock.getHomeSize(host)/100f;
     final int newStyle=GlassClock.getStyle(host);
     if(minute==m&&pref.equals(format)&&unit==u&&style==newStyle)return false;
     final Date instant=new Date(now);

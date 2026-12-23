@@ -86,7 +86,7 @@ public final class WallpaperPicker {
   }
   private void fastRim(View view,int radius){
     android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0x534c4d50,0x40333639});
-    bg.setCornerRadius(px(radius));bg.setStroke(px(1.2f),0x69ffffff);view.setBackground(bg);
+    bg.setCornerRadius(px(radius));view.setBackground(bg);V4Edge.apply(view,radius);
   }
   private void updateTabStyles(){for(int i=0;i<tabs.size();i++){TextView tab=tabs.get(i);tab.setTextColor(i==category?0xffd7efff:WHITE);tab.setAlpha(i==category||tab.isFocused()?1f:.76f);tab.setSelected(i==category);tab.invalidate();}}
   private void selectCategory(int cat){
