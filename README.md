@@ -66,7 +66,7 @@ Large thumbnail cards make it easy to jump directly to saved YouTube videos or l
 
 ## Install MainChickTVOS on your TV
 
-**No root, factory reset, Android Studio or source build needed.** The signed [MainChickTVOS-V4.apk](release/MainChickTVOS-V4.apk) is ready to sideload if your Android TV permits ADB installs. The repository is private, so download access is currently limited to people granted access.
+**No root, factory reset, Android Studio or source build needed.** The signed [MainChickTVOS-V4.apk](release/MainChickTVOS-V4.apk) is ready to sideload if your Android TV permits ADB installs. Download the public signed APK from [GitHub Releases](https://github.com/AnovByju/MainChickTVOS/releases/tag/v4).
 
 Tested on a Hisense Android 11 TV at 1080p. Other Android TV / Google TV models may work, but are not yet verified. This is an Android launcher, not replacement firmware; Samsung Tizen, LG webOS and Apple TV are not supported. Manufacturer-specific features (especially native AirPlay and volume HUD) may not work on another model.
 
@@ -87,7 +87,7 @@ Activity: com.ansub.tvtest/.MainActivity
    that this is my own TV and both devices are on my local network.
 2. Find ADB or help me download official Android SDK Platform-Tools from
    https://developer.android.com/tools/releases/platform-tools. Find the
-   APK I downloaded; if the private repository is inaccessible, ask me
+   APK I downloaded; if the download is inaccessible, ask me
    for the APK rather than attempting to bypass access controls.
 3. Show me how to enable Developer options and ADB/network debugging on
    my TV. For wireless pairing, let me enter the pairing code locally.
@@ -137,7 +137,7 @@ actually opens the app. Preserve all existing apps and settings.
 #### 1. Get the two downloads
 
 - [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools): download for your computer (Windows, macOS or Linux) and extract the ZIP.
-- [MainChickTVOS-V4.apk](release/MainChickTVOS-V4.apk): open the file and choose **Download raw file**, then copy it into the extracted platform-tools folder.
+- [MainChickTVOS-V4.apk](release/MainChickTVOS-V4.apk): download it from [GitHub Releases](https://github.com/AnovByju/MainChickTVOS/releases/tag/v4), then copy it into the extracted platform-tools folder.
 
 Open a terminal (PowerShell on Windows) **inside** that folder. Commands below use a local adb executable: on Windows replace every `adb` with `.\adb.exe`, on macOS/Linux use `./adb`. If adb is already on your PATH, the commands work as shown.
 
@@ -262,9 +262,13 @@ The build writes v4-aligned.apk. To sign for an existing install, use the same l
 
 The repo contains the original APK needed for resource reconstruction, smali-original/, module/*.java, patch.py, its helper patches, dream_manifest.py, favorites.json and DexPatch.java. Generated smali, class files, intermediate APKs, SDKs, screen captures and local backups are excluded.
 
+## Upstream attribution
+
+MainChickTVOS is a modified launcher based on [TV Detox v1.5.7](https://github.com/Ansub/tv-detox/releases/tag/v1.5.7) by Ansub Khan. The original software is MIT-licensed; see [TV-Detox-MIT.txt](TV-Detox-MIT.txt). The original copyright and permission notice is also included inside the signed APK. Third-party artwork and other assets retain their separate rights.
+
 ## Photo credits
 
-See [wallpaper-assets/CREDITS.txt](wallpaper-assets/CREDITS.txt) for credit, source and license of each photograph. The derived thumbnails retain the corresponding image license. Mac wallpaper previews and links are from [512 Pixels](https://512pixels.net/projects/default-mac-wallpapers-in-5k/); original image rights remain with Apple and respective owners. The private personal-use build includes only tiny previews, not the full original Mac wallpaper files. Full versions download only on selection. These photo licenses are separate from the launcher source.
+See [wallpaper-assets/CREDITS.txt](wallpaper-assets/CREDITS.txt) for credit, source and license of each photograph. The derived thumbnails retain the corresponding image license. Mac wallpaper previews and links are from [512 Pixels](https://512pixels.net/projects/default-mac-wallpapers-in-5k/); original image rights remain with Apple and respective owners. The public APK does not bundle the Apple previews or full-size images. Its Mac gallery loads previews remotely and downloads full versions only on selection; first-time previews may take longer. Previously committed thumbnail files are not required to build the public APK. These photo licenses are separate from the launcher source.
 
 ## Latest verified performance
 

@@ -132,8 +132,8 @@ if __import__('sys').argv[-1]=='package':
             out.write(asset,'assets/wallpapers/'+f,compress_type=zipfile.ZIP_STORED)
         for snd in (root/'ui-sound-assets').glob('*.wav'):
             out.write(snd,'assets/ui-sounds/'+snd.name,compress_type=zipfile.ZIP_STORED)
-        for thumb in (root/'mac-wallpaper-thumbs').glob('mac-*.jpg'):
-            out.write(thumb,'assets/mac-wallpapers/'+thumb.name,compress_type=zipfile.ZIP_STORED)
+        # Public distribution uses the existing online preview fallback.
+        out.write(root/'TV-Detox-MIT.txt','assets/licenses/TV-Detox-MIT.txt',compress_type=zipfile.ZIP_DEFLATED)
         for thumb in (root/'wallpaper-assets'/'thumbs').glob('*.jpg'):
             out.write(thumb,'assets/wallpapers/thumbs/'+thumb.name,compress_type=zipfile.ZIP_STORED)
         assert sum((root/'wallpaper-assets'/f).stat().st_size for f in ('fjord.jpg','glacier.jpg','island.jpg','dawn.jpg','sunset.jpg','night.jpg'))<=20*1024*1024
