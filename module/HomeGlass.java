@@ -22,9 +22,9 @@ public final class HomeGlass {
     try{
       State s=state(host);s.views.clear();
       Object pill=field(host,"pillView"); if(pill instanceof ViewGroup){ViewGroup clock=(ViewGroup)pill;float u=host.getResources().getDisplayMetrics().widthPixels/1920f;
-        if(clock.getLayoutParams() instanceof ViewGroup.MarginLayoutParams){ViewGroup.MarginLayoutParams lp=(ViewGroup.MarginLayoutParams)clock.getLayoutParams();lp.height=Math.round(112*u);lp.topMargin=Math.round(56*u);clock.setLayoutParams(lp);}
+        if(clock.getLayoutParams() instanceof ViewGroup.MarginLayoutParams){ViewGroup.MarginLayoutParams lp=(ViewGroup.MarginLayoutParams)clock.getLayoutParams();lp.height=Math.round(144*u);lp.topMargin=Math.round(56*u);clock.setLayoutParams(lp);}
         clock.setPadding(0,0,0,0);clock.setMinimumWidth(0);clock.setBackground(null);clock.setClickable(false);clock.setFocusable(false);clock.setFocusableInTouchMode(false);
-        for(int i=0;i<clock.getChildCount();i++)if(clock.getChildAt(i) instanceof android.widget.TextClock){View old=clock.getChildAt(i);HomeClockFace face=new HomeClockFace(host);ViewGroup.LayoutParams cp=old.getLayoutParams();cp.width=Math.round(330*u);cp.height=Math.round(112*u);clock.removeViewAt(i);clock.addView(face,i,cp);s.views.add(new java.lang.ref.WeakReference<>(face));}else if(clock.getChildAt(i) instanceof HomeClockFace)s.views.add(new java.lang.ref.WeakReference<>(clock.getChildAt(i)));
+        for(int i=0;i<clock.getChildCount();i++)if(clock.getChildAt(i) instanceof android.widget.TextClock){View old=clock.getChildAt(i);HomeClockFace face=new HomeClockFace(host);ViewGroup.LayoutParams cp=old.getLayoutParams();cp.width=Math.round(330*u);cp.height=Math.round(144*u);clock.removeViewAt(i);clock.addView(face,i,cp);s.views.add(new java.lang.ref.WeakReference<>(face));}else if(clock.getChildAt(i) instanceof HomeClockFace)s.views.add(new java.lang.ref.WeakReference<>(clock.getChildAt(i)));
 
       }
       Object shelf=field(host,"shelfView");if(shelf instanceof View)style(s,(View)shelf,52,Kind.SHELF);
@@ -42,21 +42,28 @@ public final class HomeGlass {
         if(!artwork && v instanceof ViewGroup){ViewGroup vg=(ViewGroup)v;if(vg.getChildCount()>0&&vg.getChildAt(0) instanceof ViewGroup){ViewGroup inner=(ViewGroup)vg.getChildAt(0);if(inner.getChildCount()>0&&inner.getChildAt(0) instanceof ImageView){ImageView image=(ImageView)inner.getChildAt(0);ViewGroup.LayoutParams p=image.getLayoutParams();int size=Math.round(108*host.getResources().getDisplayMetrics().widthPixels/1920f);p.width=size;p.height=size;image.setLayoutParams(p);image.setScaleType(ImageView.ScaleType.FIT_CENTER);}}}else if(artwork){((ImageView)((ViewGroup)v).getChildAt(0)).setScaleType(ImageView.ScaleType.FIT_CENTER);} style(s,v,32,artwork?Kind.ART:Kind.PANE);
       }
       Object root=field(host,"root");if(root instanceof View){int screen=host.getResources().getDisplayMetrics().heightPixels;((View)root).setMinimumHeight(Math.max(screen,maxBottom+Math.round(40*host.getResources().getDisplayMetrics().widthPixels/1920f)));}
+      if(root instanceof View)NowPlaying.attach(host,(View)root,firstApp,control);
       final View fallback=firstApp==null?control:firstApp;
       if(fallback!=null)fallback.post(()->{View f=host.getCurrentFocus();if(f==null||!f.isShown())fallback.requestFocus();});
       s.request();
     }catch(Exception ex){android.util.Log.e("AnsubGlass","Home glass",ex);}
   }
-  public static void resume(Activity host){WallpaperPicker.preload(host);State s=state(host);s.running=true;s.handler.removeCallbacks(s.tick);s.handler.post(s.tick);}
-  public static void pause(Activity host){State s=STATES.get(host);if(s!=null){s.running=false;s.version++;s.handler.removeCallbacks(s.tick);}}
-  public static void destroy(Activity host){State s=STATES.remove(host);if(s!=null){s.running=false;s.version++;s.handler.removeCallbacksAndMessages(null);s.worker.shutdownNow();if(s.blur!=null){s.blur.recycle();s.blur=null;}}}
+  public static void resume(Activity host){UiSound.resume(host);NowPlaying.resume(host);WallpaperPicker.preload(host);State s=state(host);s.running=true;s.handler.removeCallbacks(s.tick);s.handler.post(s.tick);}
+  public static void pause(Activity host){UiSound.pause(host);NowPlaying.pause(host);State s=STATES.get(host);if(s!=null){s.running=false;s.version++;s.handler.removeCallbacks(s.tick);}}
+  public static void destroy(Activity host){UiSound.destroy(host);NowPlaying.destroy(host);State s=STATES.remove(host);if(s!=null){s.running=false;s.version++;s.handler.removeCallbacksAndMessages(null);s.worker.shutdownNow();if(s.blur!=null){s.blur.recycle();s.blur=null;}}}
   static Bitmap clockBackdrop(Activity host){return state(host).blur;}
+  // Reuse only the launcher's existing tiny wallpaper-only blur. Never capture another app.
+  static Bitmap volumeBackdrop(){for(State s:STATES.values())if(s.running&&!s.a.isDestroyed()&&s.blur!=null&&!s.blur.isRecycled())return s.blur;return null;}
+
   public static void backdropChanged(Activity host){State s=STATES.get(host);if(s!=null){s.lastStatic=null;s.request();}}
   public static void applyPane(Activity host,View v,float radius){State s=state(host);style(s,v,radius,Kind.PANE);s.request();}
   private enum Kind{SHELF,PANE,ART,STATUS}
   private static void style(State s,View v,float rad,Kind k){
-    if(k==Kind.ART){v.setForeground(new Glass(s,v,rad,k));}
-    else{v.setBackground(new Glass(s,v,rad,k));}
+    Drawable existing=k==Kind.ART?v.getForeground():v.getBackground();
+    if(!(existing instanceof Glass)||((Glass)existing).s!=s||((Glass)existing).kind!=k||((Glass)existing).radius!=rad){
+      if(k==Kind.ART)v.setForeground(new Glass(s,v,rad,k));else v.setBackground(new Glass(s,v,rad,k));
+    }
+    for(java.lang.ref.WeakReference<View> ref:s.views)if(ref.get()==v)return;
     s.views.add(new java.lang.ref.WeakReference<>(v));
   }
   private static final class State{
@@ -86,7 +93,7 @@ public final class HomeGlass {
   }
   private static Bitmap blur(Bitmap b){return FastGlassBlur.apply(b,2);}
   private static final class Glass extends Drawable{
-    final State s;final View view;final float radius;final Kind kind;final Paint p=new Paint(3);final Path path=new Path();final RectF box=new RectF();final int[] pos=new int[2];int alpha=255;
+    final State s;final View view;final float radius;final Kind kind;final Paint p=new Paint(3);final Path path=new Path();final RectF box=new RectF();final int[] pos=new int[2];int alpha=255;Bitmap normalRaster,focusRaster,cacheBackdrop;int cacheW=-1,cacheH=-1,cacheAlpha=-1;final Paint rasterPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     Glass(State s,View view,float radius,Kind kind){this.s=s;this.view=view;this.radius=radius;this.kind=kind;}
     int argb(int a,int r,int g,int b){return Color.argb(Math.round(a*alpha/255f),r,g,b);}
     void reset(int c){p.reset();p.setAntiAlias(true);p.setFilterBitmap(true);p.setColor(c);}
@@ -96,6 +103,26 @@ public final class HomeGlass {
     float rad(){return Math.min(Math.min(getBounds().width(),getBounds().height())/2f,(radius+(view.isFocused()&&kind!=Kind.SHELF&&kind!=Kind.STATUS?8:0))*unit());}
     @Override public void getOutline(Outline o){o.setRoundRect(getBounds(),rad());}
     @Override public void draw(Canvas c){
+      Rect b=getBounds();if(b.width()<3||b.height()<3)return;
+      Bitmap backdrop=kind==Kind.ART?null:s.blur;
+      if(cacheW!=b.width()||cacheH!=b.height()||cacheAlpha!=alpha||cacheBackdrop!=backdrop){
+        normalRaster=null;focusRaster=null;cacheW=b.width();cacheH=b.height();cacheAlpha=alpha;cacheBackdrop=backdrop;
+      }
+      boolean focused=view.isFocused()&&kind!=Kind.SHELF;
+      Bitmap raster=focused?focusRaster:normalRaster;
+      if(raster==null||raster.isRecycled()){
+        try{
+          float scale=Math.min(1f,640f/Math.max(b.width(),b.height()));
+          int rw=Math.max(1,Math.round(b.width()*scale)),rh=Math.max(1,Math.round(b.height()*scale));
+          raster=Bitmap.createBitmap(rw,rh,Bitmap.Config.ARGB_8888);Canvas work=new Canvas(raster);
+          work.scale(rw/(float)b.width(),rh/(float)b.height()); work.translate(-b.left,-b.top);
+          drawUncached(work);
+          if(focused)focusRaster=raster;else normalRaster=raster;
+        }catch(RuntimeException|OutOfMemoryError error){drawUncached(c);return;}
+      }
+      rasterPaint.setColor(Color.WHITE);rasterPaint.setAlpha(255);c.drawBitmap(raster,null,b,rasterPaint);
+    }
+    private void drawUncached(Canvas c){
       Rect b=getBounds();if(b.width()<3||b.height()<3)return;float u=unit(),r=rad();box.set(b);box.inset(.75f*u,.75f*u);path.reset();path.addRoundRect(box,r,r,Path.Direction.CW);
       boolean focus=view.isFocused()&&kind!=Kind.SHELF;
       // Preserve the full original banner art. Only the glass perimeter is added.

@@ -31,7 +31,7 @@ import java.io.InputStream;
 public final class LiveWallpaper {
     private LiveWallpaper(){}
     private static final int AERIAL=15, TIME=16, PROCEDURAL=17;
-    private static final String[] MODES={"Aerial Collection","Time of Day","Procedural","Snowy Mountains","Glacier","Tropical Island","Morning Hills","Pacific Sunset","Milky Way","Golden Gate Bridge","New York Skyline"};
+    private static final String[] MODES={"Aerial Collection","Time of Day","Procedural","Snowy Mountains","Glacier","Tropical Island","Morning Hills","Pacific Sunset","Milky Way","Golden Gate Bridge","New York Skyline",OnlineWallpaperGallery.NAME,MacDynamicWallpapers.NAME};
     static final String[] STILL_FILES={"fjord.jpg","glacier.jpg","island.jpg","dawn.jpg","sunset.jpg","night.jpg","bridge.jpg","newyork.jpg"};
     // High-resolution offline landscape photographs. Never stream or decode video.
     private static final String[] PHOTOS={"wallpapers/fjord.jpg","wallpapers/glacier.jpg","wallpapers/island.jpg"};
@@ -85,7 +85,9 @@ public final class LiveWallpaper {
       }
       return true;
     }
-    public static void resume(Activity host){
+    public static void refreshOnline(Activity host){State st=STATES.get(host);if(st!=null){st.detach();st.mode=-1;}apply(host,OnlineWallpaperGallery.MODE);}
+    public static void refreshDynamic(Activity host){State st=STATES.get(host);if(st!=null){st.detach();st.mode=-1;}apply(host,MacDynamicWallpapers.MODE);MacDynamicWallpapers.scheduleCleanup(host);}
+    public static void resume(Activity host){MacDynamicWallpapers.restoreCleanup(host);
       State st=STATES.get(host);
       if(st==null){st=new State(host);STATES.put(host,st);}
       st.resumed=true;
@@ -107,6 +109,11 @@ public final class LiveWallpaper {
         if(st.photos!=null){st.photos.drawInto(c,w,h);c.drawColor(0x38000000);}
         return result;
       }catch(RuntimeException|OutOfMemoryError e){if(result!=null)result.recycle();return null;}
+    }
+    private static Bitmap fitToDisplay(Bitmap b,Activity host){
+      if(b==null)return null;android.util.DisplayMetrics dm=host.getResources().getDisplayMetrics();
+      float scale=Math.min(1f,Math.max(dm.widthPixels/(float)b.getWidth(),dm.heightPixels/(float)b.getHeight()));
+      if(scale>=.98f)return b;try{Bitmap scaled=Bitmap.createScaledBitmap(b,Math.max(1,Math.round(b.getWidth()*scale)),Math.max(1,Math.round(b.getHeight()*scale)),true);if(scaled!=b)b.recycle();return scaled;}catch(RuntimeException|OutOfMemoryError ex){return b;}
     }
     private static final class State{
       final Activity host;
@@ -144,7 +151,7 @@ public final class LiveWallpaper {
           cp.setMargins(18,0,27,18);layer.addView(credits,cp);
         }
         parent.addView(layer,0,new FrameLayout.LayoutParams(-1,-1));
-        if(photos!=null){failures=0;shownPhase=-1;loadPhoto();}
+        if(photos!=null){failures=0;shownPhase=-1;loadPhoto();if(mode==MacDynamicWallpapers.MODE)MacDynamicWallpapers.prefetch(host,MacDynamicWallpapers.group(host));}
       }
       void detach(){
         generation++;
@@ -154,15 +161,37 @@ public final class LiveWallpaper {
         if(photos!=null)photos.release();
         layer=null;gradient=null;photos=null;credits=null;
       }
+      void loadMacDynamic(){
+        final int group=MacDynamicWallpapers.group(host),desired=MacDynamicWallpapers.phase(group);
+        if(desired<0)return;
+        int selected=desired;
+        if(!MacDynamicWallpapers.ready(host,desired)){
+          MacDynamicWallpapers.ensure(host,desired,ok->{if(ok&&resumed&&mode==MacDynamicWallpapers.MODE&&MacDynamicWallpapers.group(host)==group){handler.removeCallbacks(rotate);handler.post(rotate);}});
+          if(shownPhase>=0){handler.postDelayed(rotate,TIME_CHECK_MS);return;}
+          selected=MacDynamicWallpapers.fallback(host,group);
+          if(selected<0){handler.postDelayed(rotate,TIME_CHECK_MS);return;}
+        }
+        if(shownPhase==selected){handler.postDelayed(rotate,TIME_CHECK_MS);return;}
+        final int chosen=selected,ticket=++generation;
+        DECODER.execute(()->{
+          Bitmap b=null;try{BitmapFactory.Options opts=new BitmapFactory.Options();opts.inPreferredConfig=Bitmap.Config.RGB_565;opts.inScaled=false;b=BitmapFactory.decodeFile(MacDynamicWallpapers.file(host,chosen).getAbsolutePath(),opts);}catch(Exception|OutOfMemoryError ignored){}
+          final Bitmap next=fitToDisplay(b,host);handler.post(()->{
+            if(ticket!=generation||!resumed||photos==null||mode!=MacDynamicWallpapers.MODE||MacDynamicWallpapers.group(host)!=group){if(next!=null)next.recycle();return;}
+            if(next!=null){shownPhase=chosen;photos.setPhoto(next,FADE_MS);if(gradient!=null)gradient.running=false;if(credits!=null){credits.setText(MacDynamicWallpapers.credit(chosen));credits.setAlpha(1f);}handler.postDelayed(()->{if(resumed&&ticket==generation)HomeGlass.backdropChanged(host);},1250);android.util.Log.i("MacDynamic","Displayed group "+group+" variant "+chosen);}
+            handler.postDelayed(rotate,TIME_CHECK_MS);
+          });
+        });
+      }
       void loadPhoto(){
         if(!resumed||(mode==PROCEDURAL||mode<AERIAL)||photos==null)return;
         handler.removeCallbacks(rotate);
+        if(mode==MacDynamicWallpapers.MODE){loadMacDynamic();return;}
         final boolean timed=mode==TIME;final boolean still=mode>=18;final int expected=mode;
-        final int chosen=still?mode-18:timed?timePhase():photo;
+        final boolean online=mode==OnlineWallpaperGallery.MODE;final int chosen=still?mode-18:timed?timePhase():photo;
         if(timed&&chosen==shownPhase){handler.postDelayed(rotate,TIME_CHECK_MS);return;}
         final int ticket=++generation;
-        final String path=still?"wallpapers/"+STILL_FILES[chosen]:timed?TIME_PHOTOS[chosen]:PHOTOS[chosen];
-        final String credit=still?new String[]{CREDITS[0],CREDITS[1],CREDITS[2],TIME_CREDITS[0],TIME_CREDITS[2],TIME_CREDITS[3],"Umer Sayyam / CC0", "Davidswiki / CC BY-SA 4.0"}[chosen]:timed?TIME_CREDITS[chosen]:CREDITS[chosen];
+        final String path=online?"online-wallpaper.jpg":still?"wallpapers/"+STILL_FILES[chosen]:timed?TIME_PHOTOS[chosen]:PHOTOS[chosen];
+        final String credit=online?host.getSharedPreferences("config",0).getString("onlineWallpaperCredit","Wikimedia Commons"):still?new String[]{CREDITS[0],CREDITS[1],CREDITS[2],TIME_CREDITS[0],TIME_CREDITS[2],TIME_CREDITS[3],"Umer Sayyam / CC0", "Davidswiki / CC BY-SA 4.0"}[chosen]:timed?TIME_CREDITS[chosen]:CREDITS[chosen];
         final android.util.DisplayMetrics dm=host.getResources().getDisplayMetrics();
         final int sw=Math.max(dm.widthPixels,dm.heightPixels);
         final android.app.ActivityManager am=(android.app.ActivityManager)host.getSystemService(Activity.ACTIVITY_SERVICE);
@@ -173,10 +202,10 @@ public final class LiveWallpaper {
           Bitmap b=null;
           try{
             BitmapFactory.Options opts=new BitmapFactory.Options();
-            opts.inSampleSize=use4K?1:2;opts.inScaled=false;opts.inPreferredConfig=use4K?Bitmap.Config.ARGB_8888:Bitmap.Config.RGB_565;
-            try(InputStream in=host.getAssets().open(path)){b=BitmapFactory.decodeStream(in,null,opts);}
+            opts.inSampleSize=online||use4K?1:2;opts.inScaled=false;opts.inPreferredConfig=use4K?Bitmap.Config.ARGB_8888:Bitmap.Config.RGB_565;
+            try(InputStream in=online?host.openFileInput(path):host.getAssets().open(path)){b=BitmapFactory.decodeStream(in,null,opts);}
           }catch(Exception|OutOfMemoryError ignored){}
-          final Bitmap next=b;
+          final Bitmap next=fitToDisplay(b,host);
           handler.post(()->{
             if(ticket!=generation||photos==null||!resumed||mode!=expected){if(next!=null)next.recycle();return;}
             if(next==null){

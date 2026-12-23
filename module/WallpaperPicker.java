@@ -26,12 +26,13 @@ public final class WallpaperPicker {
   private int previewed;
   private boolean closing;
   private static final java.util.concurrent.ConcurrentHashMap<String,Bitmap> THUMBS=new java.util.concurrent.ConcurrentHashMap<>();private static final java.util.concurrent.atomic.AtomicBoolean PRELOADING=new java.util.concurrent.atomic.AtomicBoolean();private static final java.util.concurrent.ExecutorService THUMB_WORKER=java.util.concurrent.Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"wallpaper-thumbnails");t.setDaemon(true);return t;});private static java.lang.ref.WeakReference<WallpaperPicker> active=new java.lang.ref.WeakReference<>(null);private final long openingAt=SystemClock.uptimeMillis();private final ArrayList<TextView> tabs=new ArrayList<>();private ScrollView scroll;private FrameLayout grid;private TextView countLabel;private int category=0;
-  private TextView nextPhoto;
+  private TextView nextPhoto;private final Handler previewHandler=new Handler(Looper.getMainLooper());private Runnable delayedPreview;
 
 
   private static final int WHITE=0xfffafafa;
   public static String[] homeSettings(String[] old){ArrayList<String> result=new ArrayList<>();for(String name:old)if(!"Wallpaper".equals(name))result.add(name);return result.toArray(new String[0]);}
-  public static void show(Activity host){try{if(host==null||host.isFinishing())return;WallpaperPicker picker=new WallpaperPicker(host);active=new java.lang.ref.WeakReference<>(picker);picker.open();preload(host);}catch(Exception ex){android.util.Log.e("AnsubGlass","Wallpaper picker",ex);Toast.makeText(host,"Wallpaper picker unavailable",Toast.LENGTH_SHORT).show();}}
+  public static void show(Activity host){OnlineWallpaperGallery.show(host);}
+  public static void showLocal(Activity host){try{if(host==null||host.isFinishing())return;WallpaperPicker picker=new WallpaperPicker(host);active=new java.lang.ref.WeakReference<>(picker);picker.open();preload(host);}catch(Exception ex){android.util.Log.e("AnsubGlass","Wallpaper picker",ex);Toast.makeText(host,"Wallpaper picker unavailable",Toast.LENGTH_SHORT).show();}}
   private WallpaperPicker(Activity a)throws Exception{
     host=a;
     Field f=a.getClass().getDeclaredField("WALLPAPER_NAMES");f.setAccessible(true);names=(String[])f.get(null);
@@ -46,7 +47,7 @@ public final class WallpaperPicker {
     HomeGlass.applyPane(host,panel,48);
     dialog.setContentView(root);
     dialog.setOnKeyListener((d,key,event)->{if(key==KeyEvent.KEYCODE_BACK){if(event.getAction()==KeyEvent.ACTION_UP)close(false);return true;}return closing;});
-    dialog.setOnDismissListener(d->{panel.animate().cancel();if(active.get()==this)active.clear();});
+    dialog.setOnDismissListener(d->{previewHandler.removeCallbacksAndMessages(null);panel.animate().cancel();if(active.get()==this)active.clear();});
   }
   public static void preload(Context context){
     if(THUMBS.size()>=LiveWallpaper.STILL_FILES.length||!PRELOADING.compareAndSet(false,true))return;
@@ -67,19 +68,20 @@ public final class WallpaperPicker {
     if(cat==4){int[] items=new int[14];for(int i=0;i<14;i++)items[i]=i;return items;}
     if(cat==5)return new int[]{15,16,17};
     if(cat==6)return new int[]{14};
-    int[] items=new int[names.length];int j=0;for(int i=18;i<names.length;i++)items[j++]=i;for(int i=15;i<18;i++)items[j++]=i;for(int i=0;i<15;i++)items[j++]=i;return items;
+    int[] items=new int[Math.min(names.length,OnlineWallpaperGallery.MODE)];int j=0;for(int i=18;i<items.length;i++)items[j++]=i;for(int i=15;i<18;i++)items[j++]=i;for(int i=0;i<15;i++)items[j++]=i;return items;
   }
   private void open(){
-    place(label("Wallpaper",44,WHITE,true),40,24,700,60);
+    place(label("On-device wallpapers",44,WHITE,true),40,24,700,60);
+    TextView online=label("Explore Online  ›",25,WHITE,true);online.setGravity(Gravity.CENTER);online.setFocusable(true);online.setClickable(true);fastRim(online,26);place(online,800,30,296,54);online.setOnClickListener(v->{if(closing)return;closing=true;panel.animate().cancel();panel.animate().alpha(0).setDuration(140).withEndAction(()->{dialog.dismiss();OnlineWallpaperGallery.show(host);}).start();});
     nextPhoto=label("Next Photo  >",25,WHITE,true);nextPhoto.setGravity(Gravity.CENTER);nextPhoto.setFocusable(true);nextPhoto.setFocusableInTouchMode(true);nextPhoto.setClickable(true);nextPhoto.setId(View.generateViewId());nextPhoto.setContentDescription("Next aerial photo");nextPhoto.setOnClickListener(v->{if(previewed==15&&!LiveWallpaper.nextAerial(host))Toast.makeText(host,"Photo is loading",Toast.LENGTH_SHORT).show();});place(nextPhoto,1120,30,296,54);fastRim(nextPhoto,26);nextPhoto.setVisibility(previewed==15?View.VISIBLE:View.GONE);
     for(int i=0;i<CATEGORIES.length;i++){final int cat=i;TextView tab=label(CATEGORIES[i],25,WHITE,true);tab.setGravity(Gravity.CENTER);tab.setFocusable(true);tab.setFocusableInTouchMode(true);tab.setClickable(true);tab.setId(View.generateViewId());tabs.add(tab);place(tab,40+i*196,104,182,54);fastRim(tab,26);tab.setOnClickListener(v->selectCategory(cat));tab.setOnFocusChangeListener((v,focused)->{if(focused&&category!=cat)selectCategory(cat);updateTabStyles();});}
     scroll=new ScrollView(host);scroll.setFillViewport(false);scroll.setClipToPadding(true);scroll.setClipChildren(true);scroll.setClipBounds(new Rect(0,0,px(1388),px(550)));scroll.setVerticalScrollBarEnabled(true);scroll.setFocusable(false);scroll.setPadding(px(4),px(7),px(4),px(7));grid=new FrameLayout(host);grid.setClipChildren(false);grid.setClipToPadding(false);scroll.addView(grid,new ScrollView.LayoutParams(-1,-2));place(scroll,36,174,1388,550);
     countLabel=label("",21,0xffe3e7ed,false);place(countLabel,42,745,1380,30);
     selectCategory(0);
     Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-    panel.setScaleX(.97f);panel.setScaleY(.97f);panel.setAlpha(0);dialog.show();w.setLayout(-1,-1);
+    panel.setScaleX(.97f);panel.setScaleY(.97f);panel.setAlpha(0);dialog.show();UiSound.attach(dialog);w.setLayout(-1,-1);
     panel.getViewTreeObserver().addOnDrawListener(new ViewTreeObserver.OnDrawListener(){boolean logged=false;public void onDraw(){if(logged)return;logged=true;android.util.Log.i("WallpaperPerf","first draw "+(SystemClock.uptimeMillis()-openingAt)+" ms, cached "+THUMBS.size());panel.post(()->{if(panel.getViewTreeObserver().isAlive())panel.getViewTreeObserver().removeOnDrawListener(this);});}});
-    panel.animate().alpha(1).scaleX(1).scaleY(1).setDuration(180).setInterpolator(new DecelerateInterpolator(1.8f)).withLayer().start();
+    panel.animate().alpha(1).scaleX(1).scaleY(1).setDuration(180).setInterpolator(new DecelerateInterpolator(1.8f)).start();
     tabs.get(0).requestFocusFromTouch();tabs.get(0).requestFocus();
   }
   private void fastRim(View view,int radius){
@@ -99,12 +101,12 @@ public final class WallpaperPicker {
     String name=null;if(index==15)name="fjord.jpg";else if(index==16){int h=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);name=h>=5&&h<9?"dawn.jpg":h>=9&&h<17?"island.jpg":h>=17&&h<20?"sunset.jpg":"night.jpg";}else if(index>=18&&index-18<LiveWallpaper.STILL_FILES.length)name=LiveWallpaper.STILL_FILES[index-18];
     return name==null?null:THUMBS.get(name);
   }
-  private void preview(int i){if(i<0||i>=names.length||i==previewed)return;try{show.invoke(host,i);previewed=i;host.getSharedPreferences("config",Context.MODE_PRIVATE).edit().putString("wallpaper",names[i]).apply();if(nextPhoto!=null)nextPhoto.setVisibility(i==15?View.VISIBLE:View.GONE);for(Card c:cards)c.invalidate();if(previewed==15){for(TextView tab:tabs)tab.setNextFocusUpId(nextPhoto.getId());}else{for(TextView tab:tabs)tab.setNextFocusUpId(View.NO_ID);}}catch(Exception e){android.util.Log.e("AnsubGlass","Wallpaper preview",e);}}
-  private void close(boolean select){if(closing)return;closing=true;panel.animate().cancel();panel.animate().alpha(0).scaleX(.97f).scaleY(.97f).setDuration(140).withLayer().withEndAction(dialog::dismiss).start();}
+  private void preview(int i){if(i<0||i>=names.length||i==previewed)return;try{show.invoke(host,i);previewed=i;host.getSharedPreferences("config",Context.MODE_PRIVATE).edit().putString("wallpaper",names[i]).apply();MacDynamicWallpapers.scheduleCleanup(host);if(nextPhoto!=null)nextPhoto.setVisibility(i==15?View.VISIBLE:View.GONE);for(Card c:cards)c.invalidate();if(previewed==15){for(TextView tab:tabs)tab.setNextFocusUpId(nextPhoto.getId());}else{for(TextView tab:tabs)tab.setNextFocusUpId(View.NO_ID);}}catch(Exception e){android.util.Log.e("AnsubGlass","Wallpaper preview",e);}}
+  private void close(boolean select){if(closing)return;closing=true;panel.animate().cancel();panel.animate().alpha(0).scaleX(.97f).scaleY(.97f).setDuration(140).withEndAction(dialog::dismiss).start();}
   private final class Card extends View{
     final int index;final boolean feature;final Paint p=new Paint(3);
-    Card(int i,boolean f){super(host);index=i;feature=f;setFocusable(true);setFocusableInTouchMode(true);setClickable(true);setContentDescription(names[i]);setOnClickListener(v->{requestFocus();preview(index);});
-      setOnFocusChangeListener((v,focused)->{if(focused&&!closing)preview(index);invalidate();v.animate().scaleX(focused?1.027f:1).scaleY(focused?1.027f:1).setDuration(140).setInterpolator(new DecelerateInterpolator()).start();if(focused){v.bringToFront();v.requestRectangleOnScreen(new Rect(0,0,v.getWidth(),v.getHeight()),false);}});}
+    Card(int i,boolean f){super(host);index=i;feature=f;setFocusable(true);setFocusableInTouchMode(true);setClickable(true);setContentDescription(names[i]);setOnClickListener(v->{if(delayedPreview!=null)previewHandler.removeCallbacks(delayedPreview);requestFocus();preview(index);});
+      setOnFocusChangeListener((v,focused)->{if(delayedPreview!=null)previewHandler.removeCallbacks(delayedPreview);if(focused&&!closing){delayedPreview=()->{if(isFocused()&&!closing)preview(index);};previewHandler.postDelayed(delayedPreview,150);}invalidate();v.animate().scaleX(focused?1.027f:1).scaleY(focused?1.027f:1).setDuration(140).setInterpolator(new DecelerateInterpolator()).start();if(focused){v.requestRectangleOnScreen(new Rect(0,0,v.getWidth(),v.getHeight()),false);}});}
     void text(Canvas c,String t,float x,float y,int size,boolean bold,int color){p.reset();p.setAntiAlias(true);p.setColor(color);p.setTypeface(Typeface.create(bold?"sans-serif-medium":"sans-serif",Typeface.NORMAL));p.setTextSize(size);p.setShadowLayer(1,0,1,0x99000000);c.drawText(t,x,y,p);}
     @Override protected void onDraw(Canvas c){
       super.onDraw(c);c.save();c.scale(s,s);float w=getWidth()/s,h=getHeight()/s;

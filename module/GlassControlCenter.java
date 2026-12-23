@@ -20,10 +20,11 @@ public final class GlassControlCenter {
   private final Activity host;
   private final boolean advanced;
   private final Dialog dialog;
-  private final FrameLayout surface, container;
+  private final FrameLayout surface, container;private final View dimLayer;
   private final AudioManager audio;
-  private final Bitmap blurred;
-  private final int sw,sh;
+  private final Bitmap blurred;private final int backdropKey;
+  private static final android.util.LruCache<String,Bitmap> TILE_TEXTURES=new android.util.LruCache<String,Bitmap>(3*1024*1024){protected int sizeOf(String k,Bitmap b){return b.getByteCount();}};
+  private final int sw,sh,surfaceLeft;
   private final float s;
   private final ArrayList<Tile> items = new ArrayList<>();
   private Tile volume, network, media, play;
@@ -36,17 +37,11 @@ public final class GlassControlCenter {
     if(host==null||host.isFinishing())return;
     GlassControlCenter active=ACTIVE.get(host); if(active!=null&&!active.disposed){if(!active.closing)active.close(null);return;}
     if(PENDING.containsKey(host))return;PENDING.put(host,true);
-    if (Build.VERSION.SDK_INT >= 26 && host.getWindow().getDecorView().getWidth()>0) {
-      View decor=host.getWindow().getDecorView(); Bitmap frame=Bitmap.createBitmap(Math.max(1,decor.getWidth()/5),Math.max(1,decor.getHeight()/5),Bitmap.Config.ARGB_8888);
-      try {
-        PixelCopy.request(host.getWindow(),frame,result->{
-          if(result==PixelCopy.SUCCESS){
-            new Thread(()->{Bitmap b=gaussian(frame); host.runOnUiThread(()->present(host,b,advanced));},"GlassBackdrop").start();
-          }else{frame.recycle();present(host,null,advanced);}
-        },new Handler(Looper.getMainLooper())); return;
-      } catch(RuntimeException e){frame.recycle();}
-    }
-    present(host,null,advanced);
+    // A GPU readback at every open stalls this television. Reuse the already
+    // blurred launcher wallpaper, which is kept current by HomeGlass.
+    Bitmap source=HomeGlass.volumeBackdrop(),cached=null;
+    if(source!=null&&!source.isRecycled())try{cached=source.copy(Bitmap.Config.ARGB_8888,false);}catch(RuntimeException|OutOfMemoryError ignored){}
+    present(host,cached,advanced);
   }
   private static void present(Activity host,Bitmap bitmap,boolean advanced){
     PENDING.remove(host);
@@ -87,27 +82,28 @@ public final class GlassControlCenter {
     View decor=host.getWindow().getDecorView();
     sw=Math.max(1,decor.getWidth());sh=Math.max(1,decor.getHeight());
     s=Math.min(sw/1920f,sh/1080f);
-    blurred=bitmap!=null?bitmap:snapshot(decor,sw,sh);
+    blurred=bitmap;backdropKey=System.identityHashCode(HomeGlass.volumeBackdrop());
     dialog=new Dialog(host);
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-    container=new FrameLayout(host);container.setClipChildren(false);container.setOnClickListener(v->close(null));
-    surface=new FrameLayout(host); surface.setClipChildren(false); surface.setClipToPadding(false);
+    container=new FrameLayout(host);container.setClipChildren(false);container.setOnClickListener(v->close(null));dimLayer=new View(host);dimLayer.setBackgroundColor(0x21000000);dimLayer.setAlpha(0);dimLayer.setClickable(false);container.addView(dimLayer,new FrameLayout.LayoutParams(-1,-1));
+    surfaceLeft=Math.max(0,sw-px(720));
+    surface=new FrameLayout(host){@Override public boolean hasOverlappingRendering(){return false;}}; surface.setClipChildren(false); surface.setClipToPadding(false);
     surface.setBackgroundColor(Color.TRANSPARENT);
     surface.setOnClickListener(v->close(null));
     dialog.setCancelable(false); dialog.setCanceledOnTouchOutside(false);
     dialog.setOnKeyListener((d,key,event)->{if(key==KeyEvent.KEYCODE_BACK){if(event.getAction()==KeyEvent.ACTION_UP)close(null);return true;}return closing;});
-    container.addView(surface,new FrameLayout.LayoutParams(-1,-1)); dialog.setContentView(container);
+    FrameLayout.LayoutParams surfaceParams=new FrameLayout.LayoutParams(sw-surfaceLeft,Math.min(sh,px(1010)));surfaceParams.leftMargin=surfaceLeft;container.addView(surface,surfaceParams); dialog.setContentView(container);
     dialog.setOnDismissListener(d->{disposed=true;ACTIVE.remove(host);if(motion!=null)motion.cancel();if(blurred!=null&&!blurred.isRecycled())blurred.recycle();View icon=host.getWindow().getDecorView().findViewWithTag("control-center");if(icon!=null)icon.postDelayed(()->{if(host.hasWindowFocus()&&ACTIVE.get(host)==null)icon.requestFocus();},80);});
   }
   private static Bitmap snapshot(View decor,int w,int h) {
     try {
-      int bw=Math.max(1,w/5),bh=Math.max(1,h/5);
+      int bw=Math.max(1,w/8),bh=Math.max(1,h/8);
       Bitmap b=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888);
       Canvas c=new Canvas(b); c.drawColor(Color.rgb(25,30,38)); c.scale(bw/(float)w,bh/(float)h); decor.draw(c);
       return gaussian(b);
     }catch(RuntimeException|OutOfMemoryError e){return null;}
   }
-  private static Bitmap gaussian(Bitmap b){return FastGlassBlur.apply(b,3);}
+  private static Bitmap gaussian(Bitmap b){return FastGlassBlur.apply(b,2);}
   int px(float n){return Math.round(n*s);}
   String wifi(){
     try { ConnectivityManager cm=(ConnectivityManager)host.getSystemService(Context.CONNECTIVITY_SERVICE);
@@ -183,7 +179,7 @@ public final class GlassControlCenter {
     network=tile(right,top,cw,row,"wifi","Wi-Fi",wifi(),()->openSetting(Settings.ACTION_WIFI_SETTINGS));
     Tile focus=tile(right,top+row+gap,cw,row,"bluetooth","Bluetooth","Pair devices",()->openSetting("android.bluetooth.devicepicker.action.LAUNCH"));
     int y3=top+2*(row+gap);
-    Tile audioTile=tile(x,y3,cw,row,"standby","Standby","Ambient clock",()->afterClose(()->StandbyDream.preview(host)));
+    Tile audioTile=tile(x,y3,cw,row,"standby","Standby","Hold OK: clock font",()->afterClose(()->StandbyDream.preview(host)));audioTile.setLongClickable(true);audioTile.setContentDescription("Standby. Hold OK to choose clock font");audioTile.setOnLongClickListener(v->{afterClose(()->ClockStylePicker.show(host));return true;});
     Tile timer=tile(right,y3,cw,row,"timer","Sleep Timer","TV settings",()->openSetting("android.settings.TIMER_SETTINGS"));
     int y4=y3+row+gap,diam=px(140),span=(2*cw+gap-diam)/3;
     Tile game=tile(x,y4,diam,diam,"clean","","",null);game.setContentDescription("Clean memory");game.setFocusable(true);game.setOnClickListener(v->startMemoryClean(game));if(Build.VERSION.SDK_INT>=26)game.setTooltipText("Clean memory");
@@ -233,9 +229,9 @@ public final class GlassControlCenter {
   private void finishOpen(Tile first){
     Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
     w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-    surface.setPivotX(sw-px(116));surface.setPivotY(px(112));
+    surface.setPivotX(sw-px(116)-surfaceLeft);surface.setPivotY(px(112));
     presentMotion();
-    dialog.show(); w.setLayout(sw,sh); w.setGravity(Gravity.TOP|Gravity.LEFT);
+    dialog.show();UiSound.attach(dialog); w.setLayout(sw,sh); w.setGravity(Gravity.TOP|Gravity.LEFT);
     View closeButton=new View(host){final Paint p=new Paint(3);@Override protected void onDraw(Canvas c){if(isFocused()){p.setColor(0xeaffffff);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(px(3));c.drawCircle(getWidth()/2f,getHeight()/2f,Math.min(getWidth(),getHeight())/2f-px(2),p);}}};
     FrameLayout.LayoutParams cb=new FrameLayout.LayoutParams(px(78),px(78));cb.leftMargin=sw-px(155);cb.topMargin=px(73);container.addView(closeButton,cb);closeButton.setId(View.generateViewId());closeButton.setFocusable(true);closeButton.setFocusableInTouchMode(true);closeButton.setClickable(true);closeButton.setContentDescription("Close Control Center");closeButton.setOnClickListener(v->close(null));closeButton.setOnFocusChangeListener((v,f)->v.invalidate());closeButton.setNextFocusDownId(first.getId());first.setNextFocusUpId(closeButton.getId());
     first.setFocusableInTouchMode(true);first.requestFocusFromTouch();first.requestFocus();first.postDelayed(()->{if(!closing&&!disposed&&(dialog.getCurrentFocus()==null||dialog.getCurrentFocus()==closeButton)){first.requestFocusFromTouch();first.requestFocus();}},100);
@@ -256,8 +252,8 @@ public final class GlassControlCenter {
     float sc=(float)(.94+.06*clamp(phase,-.48,1.1));
     surface.setScaleX(sc);surface.setScaleY(sc);
     surface.setAlpha((float)(.80+.20*clamp(phase,0,1)));
-    container.setBackgroundColor(Color.argb(Math.round(33*frost),0,0,0));
-    for(Tile t:items)t.invalidate();
+    dimLayer.setAlpha(frost);
+    // The tile display lists remain unchanged throughout the spring. Transform only the surface.
   }
   private void animatePopup(boolean opening,Runnable after){
     if(motion!=null){motion.cancel();motion=null;}
@@ -280,15 +276,15 @@ public final class GlassControlCenter {
   void link(Tile t,Object up,Object down,Object right,Object left){
     if(up instanceof Tile)t.setNextFocusUpId(((Tile)up).getId());if(down instanceof Tile)t.setNextFocusDownId(((Tile)down).getId());if(right instanceof Tile)t.setNextFocusRightId(((Tile)right).getId());if(left instanceof Tile)t.setNextFocusLeftId(((Tile)left).getId());
   }
-  void place(View v,int x,int y,int w,int h){FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(w,h);p.leftMargin=x;p.topMargin=y;surface.addView(v,p);}
+  void place(View v,int x,int y,int w,int h){FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(w,h);p.leftMargin=x-surfaceLeft;p.topMargin=y;surface.addView(v,p);}
   Tile tile(int x,int y,int w,int h,String type,String title,String sub,Runnable action){
     Tile t=new Tile(x,y,type,title,sub);place(t,x,y,w,h);items.add(t);if(action!=null){t.setOnClickListener(v->action.run());t.setFocusable(true);}return t;
   }
   private class Tile extends View {
-    final int gx,gy;final String type,title;String sub;boolean small;int cleanState=0;long cleanStart=0;final Paint p=new Paint(3);int cachedVeil=-1;
+    final int gx,gy;final String type,title;String sub;boolean small;int cleanState=0;long cleanStart=0;final Paint p=new Paint(3),rasterPaint=new Paint(3);int cachedVeil=-1;Bitmap normalCache,focusCache;String cacheText;int cacheVolume=-1,cacheClean=-1,cacheW=-1,cacheH=-1;
     Tile(int x,int y,String type,String title,String sub){super(host);gx=x;gy=y;this.type=type;this.title=title;this.sub=sub;
       setFocusable(true);setFocusableInTouchMode(true);setClickable(true);setContentDescription(title.isEmpty()?type:title+", "+sub);
-      setOnFocusChangeListener((v,f)->{invalidate();v.animate().scaleX(f?1.035f:1f).scaleY(f?1.035f:1f).setDuration(150).setInterpolator(new DecelerateInterpolator()).start();if(f)v.bringToFront();});
+      setOnFocusChangeListener((v,f)->{invalidate();v.animate().scaleX(f?1.035f:1f).scaleY(f?1.035f:1f).setDuration(150).setInterpolator(new DecelerateInterpolator()).start();});
     }
     @Override public boolean onKeyDown(int key,KeyEvent e){
       if(type.equals("volume")&&(key==KeyEvent.KEYCODE_DPAD_LEFT||key==KeyEvent.KEYCODE_DPAD_RIGHT)){if(audio!=null){audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,key==KeyEvent.KEYCODE_DPAD_LEFT?AudioManager.ADJUST_LOWER:AudioManager.ADJUST_RAISE,0);invalidate();}return true;}return super.onKeyDown(key,e);
@@ -306,13 +302,30 @@ public final class GlassControlCenter {
     void color(int c){p.reset();p.setAntiAlias(true);p.setFilterBitmap(true);p.setColor(c);}
     int a(int a,int r,int g,int b){return Color.argb(a,r,g,b);}
     @Override protected void onDraw(Canvas real){
-      super.onDraw(real);real.save();real.scale(s,s);float w=getWidth()/s,h=getHeight()/s;float radius=small?h/2:(type.equals("media")||type.equals("power")||type.equals("bigDisplay")?42:(type.equals("display")||type.equals("volume")||type.equals("more")?34:(title.isEmpty()&&Math.abs(w-h)<4?h/2:Math.min(62,h/2))));
+      if(getWidth()<2||getHeight()<2)return;
+      int value=type.equals("volume")&&audio!=null?audio.getStreamVolume(AudioManager.STREAM_MUSIC):-1;
+      if(cacheW!=getWidth()||cacheH!=getHeight()||cacheClean!=cleanState||cacheVolume!=value||!java.util.Objects.equals(cacheText,sub)){
+        normalCache=null;focusCache=null;cacheW=getWidth();cacheH=getHeight();cacheText=sub;cacheClean=cleanState;cacheVolume=value;
+      }
+      if(cleanState==1||type.equals("media")){drawContent(real);return;}
+      boolean focused=isFocused();Bitmap image=focused?focusCache:normalCache;
+      String textureKey=backdropKey+":"+gx+":"+gy+":"+getWidth()+":"+getHeight()+":"+type+":"+title+":"+sub+":"+focused+":"+value+":"+cleanState;
+      if(image==null)image=TILE_TEXTURES.get(textureKey);
+      if(image==null){
+        try{int w=Math.max(2,Math.round(getWidth()*.75f)),h=Math.max(2,Math.round(getHeight()*.75f));
+          image=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);Canvas buffer=new Canvas(image);buffer.scale(w/(float)getWidth(),h/(float)getHeight());drawContent(buffer);TILE_TEXTURES.put(textureKey,image);if(focused)focusCache=image;else normalCache=image;
+        }catch(RuntimeException|OutOfMemoryError e){drawContent(real);return;}
+      }
+      rasterPaint.setColor(Color.WHITE);real.drawBitmap(image,null,new Rect(0,0,getWidth(),getHeight()),rasterPaint);
+    }
+    private void drawContent(Canvas real){
+      real.save();real.scale(s,s);float w=getWidth()/s,h=getHeight()/s;float radius=small?h/2:(type.equals("media")||type.equals("power")||type.equals("bigDisplay")?42:(type.equals("display")||type.equals("volume")||type.equals("more")?34:(title.isEmpty()&&Math.abs(w-h)<4?h/2:Math.min(62,h/2))));
       RectF r=new RectF(1.8f,1.8f,w-1.8f,h-1.8f);Path path=new Path();path.addRoundRect(r,radius,radius,Path.Direction.CW);
       // Scarfari V4: quiet 6 px / 3% downward shadow; one pane, mirrored top/bottom rim, dark sides.
       color(a(8,0,0,0));real.drawRoundRect(new RectF(0,3,w,h+3),radius,radius,p);
       real.save();real.clipPath(path);
-      if(blurred!=null&&!blurred.isRecycled()){color(WHITE);p.setAlpha(Math.round(255*frost));real.drawBitmap(blurred,null,new RectF(-gx/s,-gy/s,(sw-gx)/s,(sh-gy)/s),p);}else{color(Color.rgb(37,35,34));real.drawRect(0,0,w,h,p);}
-      int contrast=cachedVeil>=0?cachedVeil:(cachedVeil=brightVeil());color(WHITE);p.setAlpha(Math.round(255*(.28f+.72f*frost)));p.setShader(new LinearGradient(0,0,0,h,new int[]{a(107+contrast,44,42,41),a(100+contrast,35,34,33),a(106+contrast,40,39,38)},new float[]{0,.55f,1},Shader.TileMode.CLAMP));real.drawRect(0,0,w,h,p);
+      if(blurred!=null&&!blurred.isRecycled()){color(WHITE);p.setAlpha(255);real.drawBitmap(blurred,null,new RectF(-gx/s,-gy/s,(sw-gx)/s,(sh-gy)/s),p);}else{color(Color.rgb(37,35,34));real.drawRect(0,0,w,h,p);}
+      int contrast=cachedVeil>=0?cachedVeil:(cachedVeil=brightVeil());color(WHITE);p.setAlpha(255);p.setShader(new LinearGradient(0,0,0,h,new int[]{a(107+contrast,44,42,41),a(100+contrast,35,34,33),a(106+contrast,40,39,38)},new float[]{0,.55f,1},Shader.TileMode.CLAMP));real.drawRect(0,0,w,h,p);
       color(WHITE);p.setShader(new LinearGradient(0,0,0,h,new int[]{a(9,255,255,255),0,0,a(8,255,255,255)},new float[]{0,.22f,.78f,1},Shader.TileMode.CLAMP));real.drawRect(0,0,w,h,p);
       real.restore();
       color(WHITE);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.7f);p.setShader(new LinearGradient(0,0,0,h,new int[]{a(142,255,255,255),a(35,255,255,255),a(26,255,255,255),a(125,255,255,255)},new float[]{0,.27f,.72f,1},Shader.TileMode.CLAMP));real.drawRoundRect(r,radius,radius,p);

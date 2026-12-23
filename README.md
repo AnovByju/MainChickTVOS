@@ -4,12 +4,15 @@ A lightweight Android TV launcher with a tvOS-inspired glass interface, designed
 
 ## Features
 
-- Bottom-aligned application dock and matching app artwork
-- Reflective glass clock, Control Center, quick controls, and a full-screen ambient clock/screensaver
-- 26 selectable wallpapers across seven categories, including rotating aerial stills, time-of-day photos, and procedural gradients
-- Instant wallpaper selection and cached, small thumbnail files
-- Fast popup transitions, lightweight photo buffers, and efficient sliding-window glass blur
-- Wi-Fi default focus, direct speaker/audio settings, and memory cleaning that excludes AdGuard
+- Bottom-aligned dock, V4 glass controls, long-press app menu, and date above the reflective clock.
+- Three shared clock fonts (Modern, Condensed, Classic): hold OK on Standby to choose. Fixed digit slots and changed-digit-only fades.
+- Standby follows the current wallpaper, shows now-playing media with a round rotating cover, and uses a 600 ms preview transition.
+- Media popover with live album art, previous/play/pause/next, and Open App; rotating Home media icon.
+- Offline gallery plus a continuously scrolling Wikimedia Commons photo gallery and 42 Mac wallpapers, with low-resolution previews and a separate high-quality download.
+- 11 dynamic Mac wallpaper sets driven by local time; keeps current phases and cleans unused app-managed wallpaper downloads after three minutes.
+- Lightweight selection, click and volume-step sounds; no audio-focus requests or automatic volume changes.
+- Calibrated Hisense-only glass volume HUD overlays the existing bar visually, retaining native remote/HDMI-CEC handling. Other display configurations use the native HUD.
+- Cached glass textures, bounded bitmap decoding, no repeated GPU readback for Control Center, and lightweight artwork rotation.
 
 ## Install the verified APK
 
@@ -45,11 +48,18 @@ The repo contains the original APK needed for resource reconstruction, smali-ori
 
 ## Photo credits
 
-See [wallpaper-assets/CREDITS.txt](wallpaper-assets/CREDITS.txt) for credit, source and license of each photograph. The derived thumbnails retain the corresponding image license. These photo licenses are separate from the launcher source.
+See [wallpaper-assets/CREDITS.txt](wallpaper-assets/CREDITS.txt) for credit, source and license of each photograph. The derived thumbnails retain the corresponding image license. Mac wallpaper previews and links are from [512 Pixels](https://512pixels.net/projects/default-mac-wallpapers-in-5k/); original image rights remain with Apple and respective owners. The private personal-use build includes only tiny previews, not the full original Mac wallpaper files. Full versions download only on selection. These photo licenses are separate from the launcher source.
 
 ## Latest verified performance
 
-- On the test TV, wallpaper picker first-draw times of 32–53 ms with 8 cached thumbnails.
-- Repeated popup open/close checks returned to one active window; no persistent dialog retention detected in that short test.
-- Native 1080p photo decoding uses compact RGB565 buffers; 4K-capable devices can retain full ARGB buffers when memory permits.
+Six identical Control Center open/close cycles on the Hisense test TV (Android 11, 1080p UI):
 
+| Measure | Before | Optimized |
+| --- | ---: | ---: |
+| Janky frames | 92.14% | 25.58% |
+| Median frame | 42 ms | 8 ms |
+| 90th percentile | 77 ms | 40 ms |
+
+A separate five-second idle rotation sample showed 1 of 62 frames janky (1.61%) and a 7 ms median. These are local device samples, not a universal performance guarantee. 264 hourly schedule cases passed; the Big Sur dynamic day/night pair and three-minute unused-download cleanup were also verified on the TV.
+
+Now Playing reads only active media-session metadata through the explicitly enabled notification-listener service; notification contents are not read. Internet access is used by the wallpaper catalog and on-demand downloads. No signing passwords, keys, screenshots, device IPs or personal media data are committed.

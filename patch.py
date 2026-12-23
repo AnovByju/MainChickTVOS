@@ -60,7 +60,11 @@ out=out.replace(grid_old,"    const/16 v3, 0x140\n\n    .line 760").replace(grid
 # Apply the standard quick dialog animation to the original launcher dialogs.
 out,n=re.subn(r'invoke-virtual \{(v\d+)\}, Landroid/app/(?:AlertDialog|Dialog);->show\(\)V',r'invoke-static {\1}, Lcom/ansub/tvhome/PopupMotion;->show(Landroid/app/Dialog;)V',out)
 assert n==3,n
+from app_popup_patch import patch_app_popup
+out=patch_app_popup(out)
 main.write_text(out,encoding='utf-8')
+from volume_patch import patch_home_button, patch_accessibility_xml
+patch_home_button(patched/'com/ansub/tvhome/HomeButton.smali')
 for f in patched.rglob('*.smali'):
     t=f.read_text(encoding='utf-8'); n=t.replace('com/ansub/tvhome','com/ansub/tvtest').replace('com.ansub.tvhome','com.ansub.tvtest')
     if n!=t:f.write_text(n,encoding='utf-8')
@@ -105,6 +109,7 @@ if __import__('sys').argv[-1]=='package':
             if ent.filename.startswith('META-INF/') or ent.filename=='classes.dex':continue
             data=inp.read(ent)
             if ent.filename=='AndroidManifest.xml':data=manifest_test(data)
+            if ent.filename=='res/xml/home_button.xml':data=patch_accessibility_xml(data)
             out.writestr(ent,data)
         out.write(root/'classes-patched.dex','classes.dex',compress_type=zipfile.ZIP_DEFLATED)
         out.write(root/'module'/'dex'/'classes.dex','classes2.dex',compress_type=zipfile.ZIP_DEFLATED)
@@ -112,6 +117,10 @@ if __import__('sys').argv[-1]=='package':
             asset=root/'wallpaper-assets'/f
             assert asset.is_file(),asset
             out.write(asset,'assets/wallpapers/'+f,compress_type=zipfile.ZIP_STORED)
+        for snd in (root/'ui-sound-assets').glob('*.wav'):
+            out.write(snd,'assets/ui-sounds/'+snd.name,compress_type=zipfile.ZIP_STORED)
+        for thumb in (root/'mac-wallpaper-thumbs').glob('mac-*.jpg'):
+            out.write(thumb,'assets/mac-wallpapers/'+thumb.name,compress_type=zipfile.ZIP_STORED)
         for thumb in (root/'wallpaper-assets'/'thumbs').glob('*.jpg'):
             out.write(thumb,'assets/wallpapers/thumbs/'+thumb.name,compress_type=zipfile.ZIP_STORED)
         assert sum((root/'wallpaper-assets'/f).stat().st_size for f in ('fjord.jpg','glacier.jpg','island.jpg','dawn.jpg','sunset.jpg','night.jpg'))<=20*1024*1024

@@ -25,12 +25,16 @@ def extend_dream(data):
         size=36+20*len(attrs);return pack('<HHIII',0x0102,16,size,99,U)+pack('<IIHHHHHH',U,k,20,20,len(attrs),0,0,0)+b''.join(attrs)
     def end(k):return pack('<HHIIIII',0x0103,16,24,99,U,U,k)
     addition=(start(service,[string_attr(label,'muhahahOS Ambient Clock'),string_attr(name,'.StandbyDream'),string_attr(perm,'android.permission.BIND_DREAM_SERVICE'),bool_attr(exported,True)])+start(intent)+start(action,[string_attr(name,'android.service.dreams.DreamService')])+end(action)+start(category,[string_attr(name,'android.intent.category.DEFAULT')])+end(category)+end(intent)+end(service))
+    addition+=(start(service,[string_attr(label,'muhahahOS Now Playing'),string_attr(name,'.MediaAccessService'),string_attr(perm,'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE'),bool_attr(exported,True)])+start(intent)+start(action,[string_attr(name,'android.service.notification.NotificationListenerService')])+end(action)+end(intent)+end(service))
+    uses=ix('uses-permission')
+    normal_permissions=b''.join(start(uses,[string_attr(name,p)])+end(uses) for p in ('android.permission.INTERNET',))
     while len(blob)%4:blob.append(0)
     startoff=28+4*len(offsets);newpool=pack('<HHIIIIII',1,28,startoff+len(blob),len(offsets),0,0,startoff,0)+pack('<'+'I'*len(offsets),*offsets)+blob
-    tail=data[8+sz:];pos=0;insert=None
+    tail=data[8+sz:];pos=0;insert=None;app_start=None
     while pos<len(tail):
         t,h,s=get('<HHI',tail,pos);assert s>=8
+        if t==0x0102 and get('<I',tail,pos+20)[0]==application:app_start=pos
         if t==0x0103 and get('<I',tail,pos+20)[0]==application:insert=pos;break
         pos+=s
-    assert insert is not None
-    body=newpool+tail[:insert]+addition+tail[insert:];return pack('<HHI',3,8,len(body)+8)+body
+    assert insert is not None and app_start is not None
+    body=newpool+tail[:app_start]+normal_permissions+tail[app_start:insert]+addition+tail[insert:];return pack('<HHI',3,8,len(body)+8)+body
