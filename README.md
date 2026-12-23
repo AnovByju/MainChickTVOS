@@ -75,7 +75,7 @@ actually opens the app. Preserve all existing apps and settings.
 - [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools): download for your computer (Windows, macOS or Linux) and extract the ZIP.
 - [muhahahOS-V4.apk](release/muhahahOS-V4.apk): open the file and choose **Download raw file**, then copy it into the extracted platform-tools folder.
 
-Open a terminal (PowerShell on Windows) **inside** that folder. Commands below use a local adb executable: on Windows replace every adb with .\\adb.exe, on macOS/Linux use ./adb. If adb is already on your PATH, the commands work as shown.
+Open a terminal (PowerShell on Windows) **inside** that folder. Commands below use a local adb executable: on Windows replace every `adb` with `.\adb.exe`, on macOS/Linux use `./adb`. If adb is already on your PATH, the commands work as shown.
 
 #### 2. Enable TV debugging
 
