@@ -5,6 +5,7 @@ A lightweight Android TV launcher with a tvOS-inspired glass interface, designed
 ## Features
 
 - Bottom-aligned dock, V4 glass controls, long-press app menu, and date above the reflective clock.
+- Gentle repeated bounce only on the focused Home/Favorites tile, with a persistent on/off toggle in Control Center.
 - Nine shared clock fonts, 12/24-hour format and independent Home-clock size; fixed digit slots and changed-digit-only fades.
 - Standby follows the current wallpaper, uses a rotating glass album cover, reveals playback controls on selection, auto-hides them after five seconds, and supports dismissing media until the next Standby. The intended idle stages are 6 minutes to Standby, 12 minutes to a black background with widgets, and 15 minutes to sleep, subject to Android power policy.
 - Media popover with live album art, previous/play/pause/next, and Open App; rotating Home media icon.
@@ -17,20 +18,151 @@ A lightweight Android TV launcher with a tvOS-inspired glass interface, designed
 - Calibrated Hisense-only glass volume HUD overlays the existing bar visually, retaining native remote/HDMI-CEC handling. Other display configurations use the native HUD.
 - Cached glass textures, bounded bitmap decoding, no repeated GPU readback for Control Center, and lightweight artwork rotation.
 
-## Install the verified APK
+## Install muhahahOS on your TV
 
-The current signed build is at [release/muhahahOS-V4.apk](release/muhahahOS-V4.apk).
+**No root, factory reset, Android Studio or source build needed.** The signed [muhahahOS-V4.apk](release/muhahahOS-V4.apk) is ready to sideload if your Android TV permits ADB installs. The repository is private, so download access is currently limited to people granted access.
 
-On an Android TV with developer options and ADB enabled, connect to the TV and run:
+Tested on a Hisense Android 11 TV at 1080p. Other Android TV / Google TV models may work, but are not yet verified. This is an Android launcher, not replacement firmware; Samsung Tizen, LG webOS and Apple TV are not supported. Manufacturer-specific features (especially native AirPlay and volume HUD) may not work on another model.
 
+### Option A: Let an AI assistant install it
+
+Open an AI coding assistant with access to your own computer's terminal (such as Codex), download the signed APK from this repository, and copy the whole prompt below. A normal chat-only assistant can guide you through the same steps but cannot run commands on your computer.
+
+```text
+Help me safely install muhahahOS V4 on my own Android TV using ADB.
+Repository: https://github.com/AnovByju/muhahahOS
+Signed APK: release/muhahahOS-V4.apk
+Package: com.ansub.tvtest
+Activity: com.ansub.tvtest/.MainActivity
+
+1. Ask for my TV make/model, Android version, and TV IP address or
+   wireless-debugging pairing/connection ports only if needed. Confirm
+   that this is my own TV and both devices are on my local network.
+2. Find ADB or help me download official Android SDK Platform-Tools from
+   https://developer.android.com/tools/releases/platform-tools. Find the
+   APK I downloaded; if the private repository is inaccessible, ask me
+   for the APK rather than attempting to bypass access controls.
+3. Show me how to enable Developer options and ADB/network debugging on
+   my TV. For wireless pairing, let me enter the pairing code locally.
+   Connect only to the TV I identify, verify adb devices -l and the
+   device model/version, and use adb -s with that device's serial for
+   EVERY subsequent device command. Stop if unauthorized or unclear.
+4. Before changing Home, record the existing HOME component and confirm
+   how to restore it. Install the signed APK using adb install -r (with
+   the selected device), launch com.ansub.tvtest/.MainActivity, and let
+   me test the remote, apps, Home, Settings and input/casting.
+5. Only after I approve making it the default Home launcher, use
+   Android's Home-app picker or cmd package set-home-activity on a
+   supported device. Verify the HOME resolver and that the Home button
+   opens muhahahOS. Keep the stock launcher installed and enabled.
+6. Explain how to choose the old Home app again, safely uninstall
+   muhahahOS if I wish, and turn off debugging when finished. Ask before
+   enabling optional sensitive permissions (accessibility or notification
+   access). Never root, factory-reset, uninstall or disable system apps,
+   modify VPN/AdGuard, change input services, or erase any app data.
+   If the stock launcher overrides the new one, stop and show me safer
+   device-specific options instead of forcing it.
+
+Work through the steps one at a time, verify each result, and tell me
+what still needs my confirmation. Do not claim success until the TV
+actually opens the app. Preserve all existing apps and settings.
 ```
-adb install -r release/muhahahOS-V4.apk
-adb shell am start -n com.ansub.tvtest/.MainActivity
+
+### Option B: Manual installation (about 5–10 minutes)
+
+#### 1. Get the two downloads
+
+- [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools): download for your computer (Windows, macOS or Linux) and extract the ZIP.
+- [muhahahOS-V4.apk](release/muhahahOS-V4.apk): open the file and choose **Download raw file**, then copy it into the extracted platform-tools folder.
+
+Open a terminal (PowerShell on Windows) **inside** that folder. Commands below use a local adb executable: on Windows replace every adb with .\\adb.exe, on macOS/Linux use ./adb. If adb is already on your PATH, the commands work as shown.
+
+#### 2. Enable TV debugging
+
+1. On the TV, open **Settings → Device Preferences / System → About**.
+2. Press the Build or Android TV OS build entry seven times to unlock Developer options. Menu names vary by manufacturer.
+3. In **Developer options**, enable USB/ADB debugging and, if present, Network debugging or Wireless debugging. Connect the computer and TV to the same trusted local network.
+4. Find the TV's IP under Network settings. If your TV has no supported debugging option or is managed/restricted, stop; do not try to bypass its protections.
+
+#### 3. Connect ADB
+
+For a TV exposing legacy network debugging on TCP port 5555, replace the example IP with your TV's actual address:
+
+```sh
+adb connect 192.168.1.100:5555
+adb devices -l
 ```
 
-The package name remains com.ansub.tvtest for compatibility with existing installs and preferences. If Android does not honor a selected Home app, the existing Home Button accessibility service can be enabled manually after reviewing its permission. On the tested device, the existing Google Home package had higher HOME priority; temporarily disabling the stock launcher (without uninstalling it) and choosing muhahahOS solved that device-specific issue. This is a reversible device setting, not part of APK installation. Do not disable a stock launcher without a working alternative and a recovery path. The Ambient Clock is available as a system screensaver on compatible Android TV devices.
+If instead your TV has **Wireless debugging → Pair device with pairing code**, use the address and pairing port displayed by the TV; then use its separately displayed connection port:
 
-**AdGuard** is separately installed; it is not bundled or built into muhahahOS. Its Always-on VPN and boot behavior depend on device and AdGuard settings. Android TV cannot guarantee blocking all in-stream YouTube or Prime Video ads.
+```sh
+adb pair TV_IP:PAIRING_PORT
+adb connect TV_IP:CONNECTION_PORT
+adb devices -l
+```
+
+Enter the pairing code when prompted. Accept the authorization prompt on the TV only if you recognize your computer. Consult [Android's official ADB guide](https://developer.android.com/tools/adb) if needed. A USB data connection is another option where supported by the TV.
+
+The device must appear with status **device**, not unauthorized or offline. In every command below, replace TV_SERIAL with the exact first-column serial from adb devices -l (for a network connection, usually IP:port). Do not type the placeholder literally.
+
+```sh
+adb -s TV_SERIAL shell getprop ro.product.model
+adb -s TV_SERIAL shell getprop ro.build.version.release
+adb -s TV_SERIAL shell cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+Save the last command's original HOME component somewhere safe (for example, its package/activity line). You can use it to switch back later.
+
+#### 4. Install and test the launcher
+
+```sh
+adb -s TV_SERIAL install -r muhahahOS-V4.apk
+adb -s TV_SERIAL shell am start -n com.ansub.tvtest/.MainActivity
+```
+
+The install should report Success. The package name remains com.ansub.tvtest for compatibility with previous builds and preferences. For updates, use the same signed package; a signature mismatch means Android will not update that install. Do not uninstall an existing version just to bypass a signature error without backing up its settings.
+
+Test the remote's arrow/OK/Back buttons, open an app and return, open Control Center, and check that Settings and TV inputs still work. The **Bounce: On/Off** toggle at the top of Control Center controls the gentle focus animation on Home and Favorites.
+
+#### 5. (Optional) Make it the default launcher
+
+If the TV offers a default Home-app picker, choose muhahahOS there. Alternatively, on compatible devices:
+
+```sh
+adb -s TV_SERIAL shell cmd package set-home-activity --user 0 com.ansub.tvtest/.MainActivity
+adb -s TV_SERIAL shell cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+The resolver should now show com.ansub.tvtest/.MainActivity. Press the physical remote's Home button to verify. Some Google TV firmware ignores third-party HOME selection. In that case, you can still open muhahahOS via the launch command; do not disable or uninstall your factory launcher just to force it.
+
+On the tested Hisense, a separately enabled Home Button accessibility service and reversible stock-launcher configuration were used to handle manufacturer-specific behavior. Accessibility has broad permissions; enable only if you understand and need the feature. Keep a working recovery path. Do not blindly reproduce device-specific package commands on another TV.
+
+#### 6. Personalize (all optional)
+
+- **Control Center:** wallpaper, clock style, sound, and selection bounce.
+- **Favorites:** open the Favorites app and choose Edit to add your own YouTube links and customize its icon.
+- **Now Playing:** allow notification access in Android settings if you want active-session media controls; review the permission before granting it. SmartTube must be separately installed for Favorites playback.
+- **Standby:** choose Ambient Clock under system Screensaver settings, if available.
+- **AdGuard:** a separate app, not bundled. VPN and boot behavior depend on the device and AdGuard's settings. There is no guarantee of blocking all in-stream video ads.
+
+Once you have verified Home works, disable network/wireless debugging (and revoke debugging authorizations if no longer needed). Only reconnect on a trusted network for updates.
+
+### Restore your original Home launcher
+
+If you didn't change the default Home app, just press Home as usual. If you did, connect ADB again, choose the previous launcher in Android's Home-app picker, or use the original HOME component you saved:
+
+```sh
+adb -s TV_SERIAL shell cmd package set-home-activity --user 0 ORIGINAL_HOME_COMPONENT
+adb -s TV_SERIAL shell cmd package resolve-activity --brief --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME
+```
+
+Replace ORIGINAL_HOME_COMPONENT with the actual saved package/activity. Ensure the stock launcher is enabled before switching. Press Home and verify the original launcher works. Only then, if you no longer want muhahahOS, uninstall it via Settings → Apps or:
+
+```sh
+adb -s TV_SERIAL uninstall com.ansub.tvtest
+```
+
+Uninstalling removes muhahahOS's own local preferences and Favorites. It does not uninstall other apps. Turn off debugging after recovery. On firmware that does not support these commands, use the TV's Settings menus or manufacturer support rather than changing unknown system packages.
 
 ## Build from source
 
