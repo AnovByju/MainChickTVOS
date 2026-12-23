@@ -29,28 +29,28 @@ public final class HomeGlass {
       }
       Object shelf=field(host,"shelfView");if(shelf instanceof View)style(s,(View)shelf,52,Kind.SHELF);
       Object dock=field(host,"dockView");if(dock instanceof View)style(s,(View)dock,52,Kind.SHELF);
-      java.util.List<?> tiles=(java.util.List<?>)field(host,"tiles"); java.util.List<?> appKeys=(java.util.List<?>)field(host,"rowApps"); int maxBottom=0; View firstApp=null, control=null;
+      java.util.List<?> tiles=(java.util.List<?>)field(host,"tiles"); java.util.List<?> appKeys=(java.util.List<?>)field(host,"rowApps"); int maxBottom=0; View firstApp=null, control=null; java.util.ArrayList<View> bounceTiles=new java.util.ArrayList<>();
       for(Object item:tiles)if(item instanceof View){View v=(View)item;Object tag=v.getTag();String name=tag==null?"":tag.toString();
         if(name.equals("network")||v.getVisibility()!=View.VISIBLE)continue;
         if(name.equals("control-center")||name.startsWith("quick:")){if(name.equals("control-center"))control=v;style(s,v,36,Kind.STATUS);continue;}
         if(!appKeys.contains(name)){
           v.setFocusable(false);v.setVisibility(View.GONE);if(v.getParent() instanceof View)((View)v.getParent()).setVisibility(View.GONE);continue;
         }
-        if(firstApp==null)firstApp=v;
+        if(firstApp==null)firstApp=v;bounceTiles.add(v);
         if(v.getParent() instanceof View){View wrapper=(View)v.getParent();if(wrapper.getLayoutParams() instanceof ViewGroup.MarginLayoutParams){ViewGroup.MarginLayoutParams lp=(ViewGroup.MarginLayoutParams)wrapper.getLayoutParams();maxBottom=Math.max(maxBottom,lp.topMargin+Math.max(0,v.getLayoutParams().height));}}
         boolean artwork=v instanceof ViewGroup&&((ViewGroup)v).getChildCount()>0&&((ViewGroup)v).getChildAt(0) instanceof ImageView;
         if(!artwork && v instanceof ViewGroup){ViewGroup vg=(ViewGroup)v;if(vg.getChildCount()>0&&vg.getChildAt(0) instanceof ViewGroup){ViewGroup inner=(ViewGroup)vg.getChildAt(0);if(inner.getChildCount()>0&&inner.getChildAt(0) instanceof ImageView){ImageView image=(ImageView)inner.getChildAt(0);ViewGroup.LayoutParams p=image.getLayoutParams();int size=Math.round(108*host.getResources().getDisplayMetrics().widthPixels/1920f);p.width=size;p.height=size;image.setLayoutParams(p);image.setScaleType(ImageView.ScaleType.FIT_CENTER);}}}else if(artwork){((ImageView)((ViewGroup)v).getChildAt(0)).setScaleType(ImageView.ScaleType.FIT_CENTER);} style(s,v,32,artwork?Kind.ART:Kind.PANE);
       }
       Object root=field(host,"root");if(root instanceof View){int screen=host.getResources().getDisplayMetrics().heightPixels;((View)root).setMinimumHeight(Math.max(screen,maxBottom+Math.round(40*host.getResources().getDisplayMetrics().widthPixels/1920f)));}
-      if(root instanceof View)NowPlaying.attach(host,(View)root,firstApp,control);FavoritesActivity.refreshTile(host);
+      if(root instanceof View)NowPlaying.attach(host,(View)root,firstApp,control);FavoritesActivity.refreshTile(host);FocusBounce.install(host,bounceTiles);
       final View fallback=firstApp==null?control:firstApp;
       if(fallback!=null)fallback.post(()->{View f=host.getCurrentFocus();if(f==null||!f.isShown())fallback.requestFocus();});
       s.request();
     }catch(Exception ex){android.util.Log.e("AnsubGlass","Home glass",ex);}
   }
-  public static void resume(Activity host){FavoritesActivity.refreshTile(host);UiSound.resume(host);NowPlaying.resume(host);WallpaperPicker.preload(host);State s=state(host);s.running=true;s.handler.removeCallbacks(s.tick);s.handler.post(s.tick);}
-  public static void pause(Activity host){UiSound.pause(host);NowPlaying.pause(host);State s=STATES.get(host);if(s!=null){s.running=false;s.version++;s.handler.removeCallbacks(s.tick);}}
-  public static void destroy(Activity host){UiSound.destroy(host);NowPlaying.destroy(host);State s=STATES.remove(host);if(s!=null){s.running=false;s.version++;s.handler.removeCallbacksAndMessages(null);s.worker.shutdownNow();if(s.blur!=null){s.blur.recycle();s.blur=null;}}}
+  public static void resume(Activity host){FocusBounce.resume(host);FavoritesActivity.refreshTile(host);UiSound.resume(host);NowPlaying.resume(host);WallpaperPicker.preload(host);State s=state(host);s.running=true;s.handler.removeCallbacks(s.tick);s.handler.post(s.tick);}
+  public static void pause(Activity host){FocusBounce.pause(host);UiSound.pause(host);NowPlaying.pause(host);State s=STATES.get(host);if(s!=null){s.running=false;s.version++;s.handler.removeCallbacks(s.tick);}}
+  public static void destroy(Activity host){FocusBounce.destroy(host);UiSound.destroy(host);NowPlaying.destroy(host);State s=STATES.remove(host);if(s!=null){s.running=false;s.version++;s.handler.removeCallbacksAndMessages(null);s.worker.shutdownNow();if(s.blur!=null){s.blur.recycle();s.blur=null;}}}
   static Bitmap clockBackdrop(Activity host){return state(host).blur;}
   static Bitmap favoritesBackdrop(){for(State s:STATES.values())if(!s.a.isDestroyed()&&s.blur!=null&&!s.blur.isRecycled())try{return s.blur.copy(Bitmap.Config.ARGB_8888,false);}catch(RuntimeException ignored){}return null;}
   // Reuse only the launcher's existing tiny wallpaper-only blur. Never capture another app.

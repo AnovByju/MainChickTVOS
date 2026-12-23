@@ -55,7 +55,9 @@ public final class FavoritesActivity extends Activity {
     getWindow().setWindowAnimations(android.R.style.Animation_Activity);
     appearance(this);wallpaperFrost=HomeGlass.favoritesBackdrop();load();render();
   }
-  @Override protected void onDestroy(){dead=true;images.shutdownNow();super.onDestroy();}
+  @Override protected void onResume(){super.onResume();FocusBounce.resume(this);}
+  @Override protected void onPause(){FocusBounce.pause(this);super.onPause();}
+  @Override protected void onDestroy(){FocusBounce.destroy(this);dead=true;images.shutdownNow();super.onDestroy();}
   int px(float v){return Math.max(1,Math.round(v*scale));}
   TextView text(String value,float size,int color,boolean bold){TextView t=new TextView(this);t.setText(value);t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(size));t.setTextColor(color);t.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));return t;}
   GradientDrawable glass(boolean focused,float radius){
@@ -63,6 +65,7 @@ public final class FavoritesActivity extends Activity {
   }
   void styleFocus(View v,float radius){v.setFocusable(true);v.setClickable(true);v.setBackground(glass(false,radius));V4Edge.apply(v,radius);v.setOnFocusChangeListener((view,focused)->{view.setBackground(glass(focused,radius));view.animate().scaleX(focused?1.025f:1f).scaleY(focused?1.025f:1f).setDuration(140).start();view.setElevation(px(focused?14:2));});}
   void render(){
+    FocusBounce.destroy(this);java.util.ArrayList<View> bounceCards=new java.util.ArrayList<>();
     LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setClipChildren(false);shell.setClipToPadding(false);shell.setPadding(px(76),px(46),px(76),px(40));
     GradientDrawable shade=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xba0b131e,0xe20a101a,0xc01d2531});if(wallpaperFrost!=null&&!wallpaperFrost.isRecycled()){BitmapDrawable bg=new BitmapDrawable(getResources(),wallpaperFrost);bg.setGravity(Gravity.FILL);bg.setFilterBitmap(true);shell.setBackground(new LayerDrawable(new Drawable[]{bg,shade}));}else shell.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff162335,0xff0b101b,0xff1f2534}));
     LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);top.setOrientation(LinearLayout.HORIZONTAL);
@@ -83,10 +86,10 @@ public final class FavoritesActivity extends Activity {
       LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setClipChildren(false);row.setClipToPadding(false);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=px(25);rows.addView(row,rp);
       for(int j=0;j<3;j++){
         if(i+j>=videos.size()){LinearLayout.LayoutParams blank=new LinearLayout.LayoutParams(0,px(1),1);blank.leftMargin=px(10);blank.rightMargin=px(10);row.addView(new View(this),blank);continue;}
-        Video v=videos.get(i+j);View card=card(v);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.leftMargin=px(10);cp.rightMargin=px(10);row.addView(card,cp);if(first==null)first=card;
+        Video v=videos.get(i+j);View card=card(v);bounceCards.add(card);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.leftMargin=px(10);cp.rightMargin=px(10);row.addView(card,cp);if(first==null)first=card;
       }
     }
-    if(first!=null)first.requestFocus();
+    FocusBounce.install(this,bounceCards);if(first!=null)first.requestFocus();
   }
   View card(Video v){
     LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(px(12),px(12),px(12),px(9));card.setClipToOutline(true);styleFocus(card,30);card.setContentDescription(v.title+", play video");card.setOnClickListener(x->play(v));card.setOnLongClickListener(x->{edit(v);return true;});
