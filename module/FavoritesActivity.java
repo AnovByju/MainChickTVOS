@@ -96,7 +96,7 @@ public final class FavoritesActivity extends Activity {
     FrameLayout photo=new FrameLayout(this);GradientDrawable photoBg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff596579,0xff28303f});photoBg.setCornerRadius(px(19));photo.setBackground(photoBg);photo.setClipToOutline(true);
     ImageView cover=new ImageView(this);cover.setScaleType(ImageView.ScaleType.FIT_CENTER);photo.addView(cover,new FrameLayout.LayoutParams(-1,-1));
 
-    int photoHeight=Math.round((getResources().getDisplayMetrics().widthPixels-px(296))/3f*9f/16f);card.addView(photo,new LinearLayout.LayoutParams(-1,photoHeight));TextView title=text(v.title,37,Color.WHITE,true);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setPadding(px(9),px(10),px(9),px(3));card.addView(title,new LinearLayout.LayoutParams(-1,-2));if("dQw4w9WgXcQ".equals(v.id)&&"Surprise".equals(v.title))cover.setImageBitmap(mysteryArt());else thumbnail(cover,v.id);return card;
+    int photoHeight=Math.round((getResources().getDisplayMetrics().widthPixels-px(296))/3f*9f/16f);card.addView(photo,new LinearLayout.LayoutParams(-1,photoHeight));TextView title=text(v.title,37,Color.WHITE,true);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setPadding(px(9),px(10),px(9),px(3));card.addView(title,new LinearLayout.LayoutParams(-1,-2));if("dQw4w9WgXcQ".equals(v.id)&&("Gift from the Creator".equals(v.title)||"Surprise".equals(v.title)))cover.setImageBitmap(mysteryArt());else thumbnail(cover,v.id);return card;
   }
   private static Bitmap surpriseCover;
   private static Bitmap mysteryArt(){
@@ -104,7 +104,9 @@ public final class FavoritesActivity extends Activity {
     Bitmap b=Bitmap.createBitmap(512,288,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);Paint p=new Paint(3);
     p.setShader(new LinearGradient(0,0,512,288,new int[]{0xff425270,0xff26364e,0xff263041},null,Shader.TileMode.CLAMP));c.drawRect(0,0,512,288,p);p.setShader(null);
     p.setColor(0x346f9ecf);c.drawCircle(256,144,90,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.4f);p.setColor(0x80d5e4ef);c.drawCircle(256,144,89,p);p.setStyle(Paint.Style.FILL);
-    p.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));p.setTextSize(130);p.setTextAlign(Paint.Align.CENTER);p.setColor(0xfff7fbff);Paint.FontMetrics m=p.getFontMetrics();c.drawText("?",256,144-(m.ascent+m.descent)/2,p);
+    p.setColor(0xffe4edf6);p.setStyle(Paint.Style.FILL);c.drawRoundRect(202,137,310,202,9,9,p);c.drawRoundRect(192,112,320,144,8,8,p);
+    p.setColor(0xff557fa8);c.drawRect(249,112,263,202,p);
+    p.setColor(0xfff6faff);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(8);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);Path bow=new Path();bow.moveTo(256,112);bow.cubicTo(200,110,209,73,230,83);bow.cubicTo(248,90,251,104,256,112);bow.cubicTo(261,104,264,90,282,83);bow.cubicTo(303,73,312,110,256,112);c.drawPath(bow,p);
     surpriseCover=b;return b;
   }
   void thumbnail(ImageView view,String id){images.execute(()->{Bitmap b=null;try{
@@ -214,7 +216,7 @@ public final class FavoritesActivity extends Activity {
     JSONArray arr;
     try(InputStream in=getAssets().open("favorites.json");ByteArrayOutputStream out=new ByteArrayOutputStream()){
       byte[] buf=new byte[2048];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);arr=new JSONArray(out.toString("UTF-8"));
-    }catch(Exception unavailable){arr=new JSONArray();String[][] defaults={{"zY-ep8L9KGQ","NASA Space Station","true"},{"m1XcdxjVGos","Jellyfish Cam","true"},{"PsJplltf9n8","African Wildlife","true"},{"ccTVAhJU5lg","Northern Lights","true"},{"dQw4w9WgXcQ","Surprise","false"}};for(String[] entry:defaults)arr.put(new JSONObject().put("id",entry[0]).put("title",entry[1]).put("live",Boolean.parseBoolean(entry[2])));}
+    }catch(Exception unavailable){arr=new JSONArray();String[][] defaults={{"zY-ep8L9KGQ","NASA Space Station","true"},{"m1XcdxjVGos","Jellyfish Cam","true"},{"PsJplltf9n8","African Wildlife","true"},{"ccTVAhJU5lg","Northern Lights","true"},{"dQw4w9WgXcQ","Gift from the Creator","false"}};for(String[] entry:defaults)arr.put(new JSONObject().put("id",entry[0]).put("title",entry[1]).put("live",Boolean.parseBoolean(entry[2])));}
     {
       boolean changed=false;
       for(int i=0;i<arr.length();i++){JSONObject o=arr.optJSONObject(i);if(o==null)continue;String id=idOf(o.optString("id")),title=o.optString("title");if(id==null||title.trim().isEmpty()||seeded.contains(id))continue;boolean exists=false;for(Video v:videos)if(v.id.equals(id)){exists=true;break;}if(!exists){videos.add(new Video(id,title,o.optBoolean("live")));changed=true;}seeded.add(id);}
