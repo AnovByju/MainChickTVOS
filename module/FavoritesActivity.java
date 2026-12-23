@@ -96,7 +96,16 @@ public final class FavoritesActivity extends Activity {
     FrameLayout photo=new FrameLayout(this);GradientDrawable photoBg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff596579,0xff28303f});photoBg.setCornerRadius(px(19));photo.setBackground(photoBg);photo.setClipToOutline(true);
     ImageView cover=new ImageView(this);cover.setScaleType(ImageView.ScaleType.FIT_CENTER);photo.addView(cover,new FrameLayout.LayoutParams(-1,-1));
 
-    int photoHeight=Math.round((getResources().getDisplayMetrics().widthPixels-px(296))/3f*9f/16f);card.addView(photo,new LinearLayout.LayoutParams(-1,photoHeight));TextView title=text(v.title,37,Color.WHITE,true);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setPadding(px(9),px(10),px(9),px(3));card.addView(title,new LinearLayout.LayoutParams(-1,-2));thumbnail(cover,v.id);return card;
+    int photoHeight=Math.round((getResources().getDisplayMetrics().widthPixels-px(296))/3f*9f/16f);card.addView(photo,new LinearLayout.LayoutParams(-1,photoHeight));TextView title=text(v.title,37,Color.WHITE,true);title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);title.setPadding(px(9),px(10),px(9),px(3));card.addView(title,new LinearLayout.LayoutParams(-1,-2));if("dQw4w9WgXcQ".equals(v.id)&&"Surprise".equals(v.title))cover.setImageBitmap(mysteryArt());else thumbnail(cover,v.id);return card;
+  }
+  private static Bitmap surpriseCover;
+  private static Bitmap mysteryArt(){
+    if(surpriseCover!=null&&!surpriseCover.isRecycled())return surpriseCover;
+    Bitmap b=Bitmap.createBitmap(512,288,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);Paint p=new Paint(3);
+    p.setShader(new LinearGradient(0,0,512,288,new int[]{0xff425270,0xff26364e,0xff263041},null,Shader.TileMode.CLAMP));c.drawRect(0,0,512,288,p);p.setShader(null);
+    p.setColor(0x346f9ecf);c.drawCircle(256,144,90,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.4f);p.setColor(0x80d5e4ef);c.drawCircle(256,144,89,p);p.setStyle(Paint.Style.FILL);
+    p.setTypeface(Typeface.create("sans-serif-medium",Typeface.BOLD));p.setTextSize(130);p.setTextAlign(Paint.Align.CENTER);p.setColor(0xfff7fbff);Paint.FontMetrics m=p.getFontMetrics();c.drawText("?",256,144-(m.ascent+m.descent)/2,p);
+    surpriseCover=b;return b;
   }
   void thumbnail(ImageView view,String id){images.execute(()->{Bitmap b=null;try{
       File f=new File(getCacheDir(),"fav-wide-"+id+".jpg");if(f.isFile())b=BitmapFactory.decodeFile(f.getAbsolutePath());
