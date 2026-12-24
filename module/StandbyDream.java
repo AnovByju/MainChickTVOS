@@ -47,7 +47,7 @@ public final class StandbyDream extends DreamService {
   @Override public void onDetachedFromWindow(){if(scene!=null){scene.animate().cancel();scene.stop();scene.release();scene=null;}super.onDetachedFromWindow();}
   public static void preview(Activity host){
     Dialog d=new Dialog(host,android.R.style.Theme_Material_NoActionBar_Fullscreen);
-    Scene s=new Scene(host);s.setExitAction(d::dismiss);s.prepareEntrance();d.setContentView(s);d.setOnKeyListener((dialog,key,e)->s.handleKey(e));d.setOnDismissListener(x->{s.animate().cancel();s.stop();s.release();});
+    Scene s=new Scene(host);s.bindHomeForeground(host);s.setExitAction(d::dismiss);s.prepareEntrance();d.setContentView(s);d.setOnKeyListener((dialog,key,e)->s.handleKey(e));d.setOnDismissListener(x->{s.cancelPreviewMotion();s.restoreHomeForeground();s.animate().cancel();s.stop();s.release();});
     Window w=d.getWindow();if(w!=null){w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.setWindowAnimations(0);}
     s.start();d.show();if(w!=null){w.setLayout(-1,-1);w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);}s.enter();
   }
@@ -181,6 +181,9 @@ public final class StandbyDream extends DreamService {
     private String selectedMode="",requestedKey="",loadedKey="",credit="";
     private int[] palette=DEFAULT_PALETTE;
     private boolean running,procedural,closing,backgroundBlack,fadingBlack;
+    private View homeForeground;
+    private float homeAlpha=1f,previewProgress=0f;
+    private ValueAnimator previewMotion;
     private static final long BLACK_AFTER_MS=360000L,BLACK_FADE_MS=600L;
     private long standbyStarted,blackFadeStarted,blackAfterMs=BLACK_AFTER_MS;
     private final Runnable blacken=()->beginBlack();
@@ -237,6 +240,8 @@ public final class StandbyDream extends DreamService {
     boolean handleKey(KeyEvent e){
       int key=e.getKeyCode();
       if(systemKey(key))return false;
+      if(closing)return true;
+      if(homeForeground!=null&&previewProgress<1f&&key!=KeyEvent.KEYCODE_BACK&&key!=KeyEvent.KEYCODE_ESCAPE)return true;
       if(key==KeyEvent.KEYCODE_BACK||key==KeyEvent.KEYCODE_ESCAPE){if(e.getAction()==KeyEvent.ACTION_UP)requestExit();return true;}
       if(mediaHit.getVisibility()==View.VISIBLE&&mediaNavigation(key)){if(controlsVisible&&e.getAction()==KeyEvent.ACTION_DOWN)armMediaHide();
         if(e.getAction()==KeyEvent.ACTION_DOWN&&findFocus()==null)mediaHit.requestFocus();
@@ -301,15 +306,50 @@ public final class StandbyDream extends DreamService {
       // RenderThread may still reference the previous frame; let GC reclaim these safely.
       photo=null;glass=null;loadedKey="";requestedKey="";credit="";
     }
-    void prepareEntrance(){closing=false;setAlpha(.18f);setScaleX(.985f);setScaleY(.985f);}
+    // Home's root holds the widgets/icons; its window wallpaper and live layer are siblings.
+    // Only our launcher Activity is touched; the OS-owned DreamService never captures or fades other apps.
+    void bindHomeForeground(Activity host){
+      try{Object root=HomeGlass.field(host,"root");if(root instanceof View){homeForeground=(View)root;homeAlpha=homeForeground.getAlpha();}}
+      catch(Exception ignored){}
+    }
+    void restoreHomeForeground(){if(homeForeground!=null){homeForeground.setAlpha(homeAlpha);homeForeground=null;}}
+    void cancelPreviewMotion(){if(previewMotion!=null){previewMotion.removeAllListeners();previewMotion.removeAllUpdateListeners();previewMotion.cancel();previewMotion=null;}}
+    private float smooth(float x){x=Math.max(0f,Math.min(1f,x));return x*x*(3f-2f*x);}
+    private void applyPreview(float progress){
+      previewProgress=Math.max(0f,Math.min(1f,progress));
+      // 0–300 ms: fade Home content only, maintaining the separate wallpaper.
+      // 300–600 ms: fade Standby scene over the still-visible Home wallpaper.
+      // A single reversible timeline gives the exact opposite sequence on return.
+      homeForeground.setAlpha(homeAlpha*(1f-smooth(previewProgress*2f)));
+      setAlpha(smooth(previewProgress*2f-1f));
+    }
+    private void animatePreview(float target,Runnable after){
+      cancelPreviewMotion();
+      if(!motionEnabled()){applyPreview(target);if(after!=null)after.run();return;}
+      previewMotion=ValueAnimator.ofFloat(previewProgress,target);
+      previewMotion.setDuration(Math.max(1L,Math.round(600f*Math.abs(target-previewProgress))));
+      previewMotion.setInterpolator(new android.view.animation.LinearInterpolator());
+      previewMotion.addUpdateListener(a->applyPreview((Float)a.getAnimatedValue()));
+      previewMotion.addListener(new android.animation.AnimatorListenerAdapter(){
+        @Override public void onAnimationEnd(android.animation.Animator animator){previewMotion=null;if(after!=null)after.run();}
+      });
+      previewMotion.start();
+    }
+    void prepareEntrance(){
+      closing=false;
+      if(homeForeground!=null){setScaleX(1f);setScaleY(1f);applyPreview(0f);}
+      else {setAlpha(.18f);setScaleX(.985f);setScaleY(.985f);}
+    }
     private boolean motionEnabled(){return Build.VERSION.SDK_INT<26||ValueAnimator.areAnimatorsEnabled();}
     void enter(){
       closing=false;animate().cancel();
+      if(homeForeground!=null){animatePreview(1f,null);return;}
       if(!motionEnabled()){setAlpha(1f);setScaleX(1f);setScaleY(1f);return;}
       animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(600L).setInterpolator(new AccelerateDecelerateInterpolator()).start();
     }
     void exit(Runnable after){
       if(closing)return;closing=true;animate().cancel();
+      if(homeForeground!=null){animatePreview(0f,after);return;}
       if(!motionEnabled()||!isAttachedToWindow()){setAlpha(0f);if(after!=null)after.run();return;}
       animate().alpha(0f).scaleX(.985f).scaleY(.985f).setDuration(600L).setInterpolator(new AccelerateDecelerateInterpolator()).withEndAction(after).start();
     }
@@ -570,16 +610,16 @@ public final class StandbyDream extends DreamService {
       // No full-screen contrast or tint layer: match the chosen Home wallpaper's actual image.
       refreshClock();
       int minute=minuteOfHour;float dx=(minute%5-2)*w*.003f,dy=(minute%7-3)*h*.003f;
+      // Standby keeps its original white glass/date; the color setting is Home-only.
       p.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));p.setTextAlign(Paint.Align.CENTER);p.setTextSize(h*.073f);p.setColor(0xfff8fcff);p.setShadowLayer(h*.009f,0,h*.002f,0xaa14263a);c.drawText(dateText,w*.5f+dx,h*.31f+dy,p);p.clearShadowLayer();
+      clockLine.setColor(0);
       clockLine.update(clockText,h*.39f,GlassClock.getStyle(getContext()));RectF bounds=clockLine.bounds;
       float scale=Math.min(1,(w*.74f)/Math.max(1,clockLine.visible.width()));float x=w*.5f+dx-clockLine.visible.centerX()*scale,y=h*.49f+dy-(bounds.top+bounds.height()/2)*scale;
       c.save();c.translate(x,y);c.scale(scale,scale);RectF sample=null;
       if(glass!=null&&!glass.isRecycled()){cover(glass,w,h,photoRect);sample=new RectF((photoRect.left-x)/scale,(photoRect.top-y)/scale,(photoRect.right-x)/scale,(photoRect.bottom-y)/scale);sample.offset(-h*.014f,h*.01f);}
       clockLine.draw(c,h*.0017f,glass,sample);c.restore();
       drawMedia(c,w,h,dx,dy);
-      if(credit!=null&&!credit.isEmpty()){
-        p.reset();p.setAntiAlias(true);p.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));p.setColor(0xbbffffff);p.setTextSize(h*.014f);p.setTextAlign(Paint.Align.RIGHT);p.setShadowLayer(h*.002f,0,h*.001f,0xcc172638);c.drawText(truncate(credit,w*.82f,h*.014f),w-h*.02f,h-h*.024f,p);p.clearShadowLayer();
-      }
+      // Attribution remains in the wallpaper gallery/catalog; no persistent credit overlay in Standby.
       if(running&&isShown()){if(clockLine.animating())postInvalidateOnAnimation();else if(fadingBlack)postInvalidateDelayed(83L);else if(procedural&&!backgroundBlack)postInvalidateDelayed(125);}
     }
   }

@@ -31,22 +31,24 @@ public final class OnlineWallpaperGallery {
     {"forests","waterfalls","lakes","nature","protected areas","bodies of water","habitats","landforms"},
     {"aurora","galaxies","nebulae","astronomy"}
   };
-  private static final ExecutorService LIST=Executors.newFixedThreadPool(2), IMAGES=Executors.newFixedThreadPool(4), ASSETS=Executors.newSingleThreadExecutor(), DOWNLOAD=Executors.newSingleThreadExecutor();
+  private static final ExecutorService LIST=Executors.newFixedThreadPool(2), WARM=Executors.newSingleThreadExecutor(), DOWNLOAD=Executors.newSingleThreadExecutor(), CANCEL=Executors.newSingleThreadExecutor();
+  private static ThreadPoolExecutor pool(int size){return new ThreadPoolExecutor(size,size,0L,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<Runnable>(48));}
+  private static final ThreadPoolExecutor IMAGES=pool(3), ASSETS=pool(2);
   private static final LruCache<String,Bitmap> CACHE=new LruCache<String,Bitmap>(6*1024*1024){protected int sizeOf(String k,Bitmap v){return v.getByteCount();}};
   private final Activity host;private final Dialog dialog;private final FrameLayout root,panel;private final GridView grid;
   private final float u;private final TextView title,status,credits;private final ArrayList<TextView> tabs=new ArrayList<>();
-  private final ArrayList<Photo> photos=new ArrayList<>();private final HashSet<String> seen=new HashSet<>();private final java.util.Set<String> pending=java.util.concurrent.ConcurrentHashMap.newKeySet();private final HashSet<String> failures=new HashSet<>();
+  private final ArrayList<Photo> photos=new ArrayList<>();private final HashSet<String> seen=new HashSet<>();private final ConcurrentHashMap<String,PreviewJob> pending=new ConcurrentHashMap<>();private volatile HttpURLConnection selectedConnection;private final HashSet<String> failures=new HashSet<>();
   private final PhotoAdapter adapter=new PhotoAdapter();private final ArrayList<Source> sources=new ArrayList<>();
   private int cat=-1,sourceIndex=0,retries=0,macCursor=0;private volatile int token=0;private volatile boolean closed=false;private boolean busy=false,applying=false,exhausted=false;private long retryAfter=0;
   private static final class Source{final String name;String cursor="";boolean done=false;Source(String n){name="Featured pictures of "+n;}}
   private final Handler main=new Handler(Looper.getMainLooper());
   private static final java.util.concurrent.atomic.AtomicBoolean WARMED=new java.util.concurrent.atomic.AtomicBoolean();
-  static void preload(Context c){if(!WARMED.compareAndSet(false,true))return;Context app=c.getApplicationContext();ASSETS.execute(()->{
+  static void preload(Context c){if(!WARMED.compareAndSet(false,true))return;Context app=c.getApplicationContext();WARM.execute(()->{
       ArrayList<Photo> first=new ArrayList<>(MacDynamicWallpapers.cards().subList(0,4));first.addAll(MacWallpaperCatalog.photos(0,8));
       for(Photo p:first){if(CACHE.get(p.thumb)!=null)continue;try{Bitmap b=assetPreview(app,p);if(b!=null)CACHE.put(p.thumb,b);}catch(Exception|OutOfMemoryError ignored){}}
     });}
   private static Bitmap assetPreview(Context c,Photo p)throws IOException{
-    try(InputStream in=c.getAssets().open(p.thumb.substring(6))){BitmapFactory.Options o=new BitmapFactory.Options();o.inPreferredConfig=Bitmap.Config.RGB_565;return BitmapFactory.decodeStream(in,null,o);}
+    try(InputStream in=c.getAssets().open(p.thumb.substring(6))){BitmapFactory.Options o=new BitmapFactory.Options();o.inPreferredConfig=Bitmap.Config.RGB_565;o.inScaled=false;return BitmapFactory.decodeStream(in,null,o);}
   }
   private static java.lang.ref.WeakReference<OnlineWallpaperGallery> active=new java.lang.ref.WeakReference<>(null);
   public static void show(Activity a){OnlineWallpaperGallery old=active.get();if(old!=null&&!old.closed)return;try{OnlineWallpaperGallery g=new OnlineWallpaperGallery(a);active=new java.lang.ref.WeakReference<>(g);g.showDialog();}catch(RuntimeException e){android.util.Log.w("OnlineWallpaper","Gallery",e);WallpaperPicker.showLocal(a);}}
@@ -61,12 +63,12 @@ public final class OnlineWallpaperGallery {
     grid=new GridView(a);grid.setId(View.generateViewId());grid.setNumColumns(4);grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);grid.setColumnWidth(px(302));grid.setHorizontalSpacing(px(14));grid.setVerticalSpacing(px(14));grid.setPadding(px(5),px(5),px(5),px(5));grid.setClipToPadding(true);grid.setVerticalScrollBarEnabled(true);grid.setFocusable(true);grid.setFocusableInTouchMode(true);grid.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
     GradientDrawable selector=new GradientDrawable();selector.setColor(Color.TRANSPARENT);selector.setCornerRadius(px(20));selector.setStroke(px(3),0xfffafafa);grid.setSelector(selector);grid.setDrawSelectorOnTop(true);grid.setAdapter(adapter);grid.setOnItemClickListener((parent,view,pos,id)->{if(pos>=0&&pos<photos.size())apply(photos.get(pos));});
     grid.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(pos>=0&&pos<photos.size()){Photo photo=photos.get(pos);credits.setText(photo.title+" / "+photo.credit);if(pos>=photos.size()-8)loadMore();}}});
-    grid.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int st){}public void onScroll(AbsListView v,int first,int visible,int total){if(visible>0&&first+visible+4>=total)loadMore();}});
+    grid.setOnScrollListener(new AbsListView.OnScrollListener(){public void onScrollStateChanged(AbsListView v,int st){}public void onScroll(AbsListView v,int first,int visible,int total){if(visible>0){pruneThumbs(first,visible);if(first+visible+4>=total)loadMore();}}});
     place(grid,320,237,1284,551);
     credits=label("Choose a photo with OK to apply it.",20,false);credits.setSingleLine(true);credits.setEllipsize(android.text.TextUtils.TruncateAt.END);place(credits,326,806,1260,45);
     for(int i=0;i<tabs.size();i++){TextView t=tabs.get(i);if(i>0)t.setNextFocusUpId(tabs.get(i-1).getId());if(i+1<tabs.size())t.setNextFocusDownId(tabs.get(i+1).getId());t.setNextFocusRightId(grid.getId());}
     dialog.setContentView(root);dialog.setOnKeyListener((d,key,e)->{if(key==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)close(null);return true;}return closed;});
-    dialog.setOnDismissListener(d->{closed=true;token++;photos.clear();if(active.get()==this)active.clear();});
+    dialog.setOnDismissListener(d->{closed=true;token++;cancelPending();cancelSelection();photos.clear();if(active.get()==this)active.clear();});
   }
   private int px(float n){return Math.max(1,Math.round(n*u));}
   private void place(View v,int x,int y,int w,int h){FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(px(w),px(h));lp.leftMargin=px(x);lp.topMargin=px(y);panel.addView(v,lp);}
@@ -74,10 +76,10 @@ public final class OnlineWallpaperGallery {
   private TextView button(String text,Runnable click){TextView t=label(text,25,true);t.setGravity(Gravity.CENTER);t.setId(View.generateViewId());t.setFocusable(true);t.setFocusableInTouchMode(true);t.setClickable(true);if(click!=null)t.setOnClickListener(v->click.run());t.setOnFocusChangeListener((v,f)->style(t,tabs.indexOf(t)==cat));style(t,false);return t;}
   private void style(TextView t,boolean selected){boolean f=t.isFocused();GradientDrawable b=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{f?0x77ffffff:selected?0x44c7d8ff:0x304c4d50,f?0x4affffff:selected?0x365e7b9c:0x30333639});b.setCornerRadius(px(29));if(f)b.setStroke(px(3),0xfff7fbff);t.setBackground(b);V4Edge.apply(t,29);}
   private void showDialog(){Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);panel.setAlpha(0);panel.setScaleX(.97f);panel.setScaleY(.97f);dialog.show();UiSound.attach(dialog);w.setLayout(-1,-1);panel.animate().alpha(1).scaleX(1).scaleY(1).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();select(0);tabs.get(0).requestFocus();}
-  private void close(Runnable then){if(closed)return;closed=true;token++;panel.animate().cancel();panel.animate().alpha(0).scaleX(.97f).scaleY(.97f).setDuration(140).withEndAction(()->{dialog.dismiss();if(then!=null)then.run();}).start();}
+  private void close(Runnable then){if(closed)return;closed=true;token++;cancelPending();cancelSelection();panel.animate().cancel();panel.animate().alpha(0).scaleX(.97f).scaleY(.97f).setDuration(140).withEndAction(()->{dialog.dismiss();if(then!=null)then.run();}).start();}
   private void select(int c){
     if(closed||applying)return;
-    cat=c;token++;busy=false;exhausted=false;retries=0;retryAfter=0;sourceIndex=0;macCursor=0;sources.clear();seen.clear();photos.clear();failures.clear();
+    cat=c;token++;cancelPending();busy=false;exhausted=false;retries=0;retryAfter=0;sourceIndex=0;macCursor=0;sources.clear();seen.clear();photos.clear();failures.clear();
     if(c<CATS.length)for(String category:CATS[c])sources.add(new Source(category));
     title.setText(NAV[c]);for(int i=0;i<tabs.size();i++)style(tabs.get(i),i==c);grid.setNextFocusLeftId(tabs.get(c).getId());
     credits.setText("Scroll for more photos. OK downloads in high quality.");
@@ -102,16 +104,50 @@ public final class OnlineWallpaperGallery {
     public int getCount(){return photos.size();}public Object getItem(int p){return photos.get(p);}public long getItemId(int p){try{return Long.parseLong(photos.get(p).id);}catch(Exception e){return p;}}public boolean hasStableIds(){return true;}
     public View getView(int pos,View convert,ViewGroup parent){Thumb v=convert instanceof Thumb?(Thumb)convert:new Thumb();v.bind(photos.get(pos));v.setLayoutParams(new AbsListView.LayoutParams(-1,px(171)));return v;}
   }
+  private void pruneThumbs(int first,int visible){
+    HashSet<String> keep=new HashSet<>();
+    for(int i=Math.max(0,first-4);i<Math.min(photos.size(),first+visible+4);i++)keep.add(photos.get(i).thumb);
+    for(PreviewJob job:pending.values())if(!keep.contains(job.photo.thumb))job.cancel();
+  }
+  private void cancelPending(){for(PreviewJob job:pending.values())job.cancel();}
+  private void cancelSelection(){HttpURLConnection c=selectedConnection;if(c!=null)CANCEL.execute(c::disconnect);}
   private void fetchThumb(Photo p){
-    final int ticket=token;final String key=ticket+":"+p.thumb;
-    if(!pending.add(key))return;
-    (p.thumb.startsWith("asset:")?ASSETS:IMAGES).execute(()->{try{if(ticket!=token||closed)return;
-      Bitmap warm=CACHE.get(p.thumb);if(warm!=null){publishThumb(p,warm,ticket);return;}
-      byte[] data;
-      if(p.thumb.startsWith("asset:")){try(InputStream in=host.getAssets().open(p.thumb.substring(6));ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] small=new byte[4096];int n;while((n=in.read(small))!=-1){if(out.size()+n>512*1024)throw new IOException("Preview too large");out.write(small,0,n);}data=out.toByteArray();}catch(IOException missing){data=fetch(p.thumbRemote,8*1024*1024);}}
-      else {data=GalleryCache.read(host,p.thumb,512*1024);if(data==null){data=fetch(p.thumb,512*1024);GalleryCache.write(host,p.thumb,data);}}BitmapFactory.Options bo=new BitmapFactory.Options();bo.inPreferredConfig=Bitmap.Config.RGB_565;bo.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(data,0,data.length,bo);bo.inSampleSize=1;while(Math.max(bo.outWidth,bo.outHeight)/bo.inSampleSize>250)bo.inSampleSize*=2;bo.inJustDecodeBounds=false;
-      Bitmap b=BitmapFactory.decodeByteArray(data,0,data.length,bo);if(b!=null){CACHE.put(p.thumb,b);publishThumb(p,b,ticket);}
-    }catch(Exception|OutOfMemoryError e){main.post(()->{if(ticket==token&&!closed){failures.add(p.thumb);for(int i=0;i<grid.getChildCount();i++){View v=grid.getChildAt(i);if(v instanceof Thumb&&((Thumb)v).photo==p)v.invalidate();}}});}finally{pending.remove(key);}});
+    if(closed||applying)return;
+    PreviewJob job=new PreviewJob(p,token);
+    if(pending.putIfAbsent(p.thumb,job)!=null)return;
+    try{job.executor.execute(job);}catch(RejectedExecutionException e){pending.remove(p.thumb,job);}
+  }
+  private final class PreviewJob implements Runnable {
+    final Photo photo;final int ticket;final ThreadPoolExecutor executor;
+    volatile boolean cancelled;volatile HttpURLConnection connection;
+    PreviewJob(Photo p,int t){photo=p;ticket=t;executor=p.thumb.startsWith("asset:")?ASSETS:IMAGES;}
+    boolean live(){return !cancelled&&!closed&&ticket==token;}
+    void cancel(){
+      if(cancelled)return;cancelled=true;executor.remove(this);pending.remove(photo.thumb,this);
+      HttpURLConnection c=connection;if(c!=null)CANCEL.execute(c::disconnect);
+    }
+    public void run(){
+      try {
+        if(!live())return;
+        Bitmap b=CACHE.get(photo.thumb);
+        if(b==null&&photo.thumb.startsWith("asset:")){
+          try{b=assetPreview(host,photo);}catch(IOException missing){b=networkPreview(photo.thumbRemote);}
+        }else if(b==null){b=networkPreview(photo.thumb);}
+        if(b!=null&&live()){CACHE.put(photo.thumb,b);publishThumb(photo,b,ticket);}
+      }catch(Exception|OutOfMemoryError e){
+        if(live())main.post(()->{if(live()){failures.add(photo.thumb);for(int i=0;i<grid.getChildCount();i++){View v=grid.getChildAt(i);if(v instanceof Thumb&&((Thumb)v).photo==photo)v.invalidate();}}});
+      }finally{pending.remove(photo.thumb,this);}
+    }
+    Bitmap networkPreview(String source)throws IOException {
+      if(source==null||!live())return null;
+      int limit=photo.thumb.startsWith("asset:")?8*1024*1024:512*1024;
+      byte[] data=GalleryCache.read(host,source,limit);
+      if(data==null){data=fetch(source,limit,this);if(!live())return null;GalleryCache.write(host,source,data);}
+      BitmapFactory.Options o=new BitmapFactory.Options();o.inPreferredConfig=Bitmap.Config.RGB_565;o.inJustDecodeBounds=true;
+      BitmapFactory.decodeByteArray(data,0,data.length,o);if(o.outWidth<1||o.outHeight<1||o.outWidth>15000||o.outHeight>15000)throw new IOException("Bad preview");
+      o.inSampleSize=1;while(Math.max(o.outWidth,o.outHeight)/o.inSampleSize>320)o.inSampleSize*=2;o.inJustDecodeBounds=false;
+      return BitmapFactory.decodeByteArray(data,0,data.length,o);
+    }
   }
   private void publishThumb(Photo p,Bitmap b,int ticket){main.post(()->{if(ticket==token&&!closed)for(int i=0;i<grid.getChildCount();i++){View v=grid.getChildAt(i);if(v instanceof Thumb&&((Thumb)v).photo==p){((Thumb)v).bitmap=b;v.invalidate();}}});}
   private final class Thumb extends View{
@@ -131,16 +167,24 @@ public final class OnlineWallpaperGallery {
       if(url==null){JSONObject q=new JSONObject(new String(fetch(BASE+"?action=query&format=json&formatversion=2&pageids="+photo.id+"&prop=imageinfo&iiprop=url%7Csize&iiurlwidth=2560",1024*1024),java.nio.charset.StandardCharsets.UTF_8));JSONObject info=q.getJSONObject("query").getJSONArray("pages").getJSONObject(0).getJSONArray("imageinfo").getJSONObject(0);url=info.optString("thumburl",info.optString("url"));}
       raw=File.createTempFile("wallpaper-download-", ".image",host.getCacheDir());downloadSelected(url,raw,photo.full==null?16*1024*1024:72*1024*1024,ticket);
       BitmapFactory.Options b=new BitmapFactory.Options();b.inJustDecodeBounds=true;BitmapFactory.decodeFile(raw.getAbsolutePath(),b);if(b.outWidth<1000||b.outHeight<560||b.outWidth>30000||b.outHeight>30000)throw new IOException("Invalid photo dimensions");
-      int target=Math.max(1920,Math.min(3840,host.getResources().getDisplayMetrics().widthPixels));int sample=1;while(b.outWidth/(sample*2)>=target&&b.outHeight/(sample*2)>=target*9/16)sample*=2;b.inJustDecodeBounds=false;b.inSampleSize=sample;b.inPreferredConfig=Bitmap.Config.RGB_565;Bitmap im=BitmapFactory.decodeFile(raw.getAbsolutePath(),b);if(im==null)throw new IOException("Image decode failed");
-      tmp=File.createTempFile("online-wallpaper-", ".jpg",host.getCacheDir());try(FileOutputStream os=new FileOutputStream(tmp)){if(!im.compress(Bitmap.CompressFormat.JPEG,91,os))throw new IOException("Unable to save photo");}finally{im.recycle();raw.delete();raw=null;}
-      final File ready=tmp;tmp=null;main.post(()->{if(closed||ticket!=token){ready.delete();return;}try{File dest=new File(host.getFilesDir(),"online-wallpaper.jpg");android.system.Os.rename(ready.getAbsolutePath(),dest.getAbsolutePath());host.getSharedPreferences("config",0).edit().putString("wallpaper",NAME).putString("onlineWallpaperId",photo.id).putString("onlineWallpaperCredit",photo.credit+" • "+photo.title).putString("onlineWallpaperSource",photo.source).putString("onlineWallpaperLicense",photo.licenseUrl).apply();LiveWallpaper.refreshOnline(host);MacDynamicWallpapers.scheduleCleanup(host);status.setText("Wallpaper applied • saved for offline use");credits.setText(photo.credit+"  •  "+photo.title);grid.invalidateViews();}catch(Exception ex){ready.delete();status.setText("Unable to apply. Please try again.");}finally{applying=false; if(grid.getLastVisiblePosition()+5>=photos.size())loadMore();}});
-    }catch(Exception|OutOfMemoryError e){if(tmp!=null)tmp.delete();if(raw!=null)raw.delete();android.util.Log.w("OnlineWallpaper","Download failed",e);main.post(()->{if(!closed&&ticket==token){applying=false;status.setText("Download failed. Current wallpaper kept; try again.");}});}});
+      int target=Math.max(1920,Math.min(3840,host.getResources().getDisplayMetrics().widthPixels));int sample=1;while(b.outWidth/(sample*2)>=target&&b.outHeight/(sample*2)>=target*9/16)sample*=2;
+      if("image/jpeg".equals(b.outMimeType)&&sample==1&&(long)b.outWidth*b.outHeight<=12_000_000L){
+        BitmapFactory.Options probeOptions=new BitmapFactory.Options();probeOptions.inSampleSize=8;
+        Bitmap probe=BitmapFactory.decodeFile(raw.getAbsolutePath(),probeOptions);
+        if(probe==null)throw new IOException("Image decode failed");
+        probe.recycle();tmp=raw;raw=null;
+      }else{
+        b.inJustDecodeBounds=false;b.inSampleSize=sample;b.inPreferredConfig=Bitmap.Config.ARGB_8888;Bitmap im=BitmapFactory.decodeFile(raw.getAbsolutePath(),b);if(im==null)throw new IOException("Image decode failed");
+        tmp=File.createTempFile("online-wallpaper-", ".jpg",host.getCacheDir());try(FileOutputStream os=new FileOutputStream(tmp)){if(!im.compress(Bitmap.CompressFormat.JPEG,94,os))throw new IOException("Unable to save photo");}finally{im.recycle();raw.delete();raw=null;}
+      }
+      final File ready=tmp;tmp=null;main.post(()->{if(closed||ticket!=token){ready.delete();return;}try{File dest=new File(host.getFilesDir(),"online-wallpaper.jpg");android.system.Os.rename(ready.getAbsolutePath(),dest.getAbsolutePath());host.getSharedPreferences("config",0).edit().putString("wallpaper",NAME).putString("onlineWallpaperId",photo.id).putString("onlineWallpaperCredit",photo.credit+" • "+photo.title).putString("onlineWallpaperSource",photo.source).putString("onlineWallpaperLicense",photo.licenseUrl).apply();LiveWallpaper.refreshOnline(host);MacDynamicWallpapers.scheduleCleanup(host);status.setText("Wallpaper applied • saved for offline use");credits.setText(photo.credit+"  •  "+photo.title);grid.invalidateViews();}catch(Exception ex){ready.delete();status.setText("Unable to apply. Please try again.");}finally{applying=false;grid.invalidateViews(); if(grid.getLastVisiblePosition()+5>=photos.size())loadMore();}});
+    }catch(Exception|OutOfMemoryError e){if(tmp!=null)tmp.delete();if(raw!=null)raw.delete();android.util.Log.w("OnlineWallpaper","Download failed",e);main.post(()->{if(!closed&&ticket==token){applying=false;status.setText("Download failed. Current wallpaper kept; try again.");grid.invalidateViews();}});}});
   }
   private void applyDynamic(Photo photo){
-    final int group=photo.dynamicGroup,ticket=token,current=MacDynamicWallpapers.phase(group);applying=true;
+    final int group=photo.dynamicGroup,ticket=token,current=MacDynamicWallpapers.phase(group);applying=true;cancelPending();
     status.setText("Downloading current time-of-day image...");
-    MacDynamicWallpapers.ensure(host,current,ok->{
-      if(closed||ticket!=token)return;applying=false;if(!ok){status.setText("Download failed. Current wallpaper kept. Try again shortly.");return;}
+    MacDynamicWallpapers.ensureSelected(host,current,ok->{
+      if(closed||ticket!=token)return;applying=false;if(!ok){status.setText("Download failed. Current wallpaper kept. Try again shortly.");grid.invalidateViews();return;}
       host.getSharedPreferences("config",0).edit().putString("wallpaper",MacDynamicWallpapers.NAME).putInt("macDynamicGroup",group).apply();
       LiveWallpaper.refreshDynamic(host);MacDynamicWallpapers.prefetch(host,group);status.setText("Dynamic wallpaper applied / Other phases cache in background");credits.setText(MacWallpaperSchedule.TITLES[group]+" / Changes with local time");grid.invalidateViews();
     });
@@ -148,14 +192,15 @@ public final class OnlineWallpaperGallery {
   private void downloadSelected(String value,File dest,int limit,int ticket)throws IOException{
     URL url=new URL(value);String domain=url.getHost();if(!allowed(url))throw new IOException("Unsupported wallpaper source");
     if("thumb.wikimedia.org".equals(domain)&&url.getQuery()!=null)url=new URL(url.getProtocol(),url.getHost(),url.getPath());HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(18000);c.setRequestProperty("User-Agent",UA);
-    try{if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());if(c.getContentLengthLong()>limit)throw new IOException("Image too large");try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(dest)){byte[] buf=new byte[32768];int n,total=0;while((n=in.read(buf))!=-1){if(closed||ticket!=token)throw new IOException("Selection cancelled");total+=n;if(total>limit)throw new IOException("Image too large");out.write(buf,0,n);}}}finally{c.disconnect();}
+    selectedConnection=c;try{if(closed||ticket!=token)throw new IOException("Selection cancelled");if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());if(c.getContentLengthLong()>limit)throw new IOException("Image too large");try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(dest)){byte[] buf=new byte[32768];int n,total=0;while((n=in.read(buf))!=-1){if(closed||ticket!=token)throw new IOException("Selection cancelled");total+=n;if(total>limit)throw new IOException("Image too large");out.write(buf,0,n);}}}finally{selectedConnection=null;c.disconnect();}
   }
   private static boolean allowed(URL url){String h=url.getHost();return "https".equals(url.getProtocol())&&("commons.wikimedia.org".equals(h)||"upload.wikimedia.org".equals(h)||"thumb.wikimedia.org".equals(h)||("media.512pixels.net".equals(h)&&(url.getPath().startsWith("/downloads/macos-wallpapers-")||url.getPath().startsWith("/wp-content/uploads/"))));}
   private static String enc(String s)throws Exception{return URLEncoder.encode(s,"UTF-8");}
-  private static byte[] fetch(String value,int limit)throws IOException{
+  private static byte[] fetch(String value,int limit)throws IOException{return fetch(value,limit,null);}
+  private static byte[] fetch(String value,int limit,PreviewJob job)throws IOException{
     URL url=new URL(value);if("thumb.wikimedia.org".equals(url.getHost())&&url.getQuery()!=null)url=new URL(url.getProtocol(),url.getHost(),url.getPath());String host=url.getHost();if(!allowed(url))throw new IOException("Unsupported image source");
     HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(6500);c.setReadTimeout(9000);c.setRequestProperty("User-Agent",UA);c.setRequestProperty("Api-User-Agent",UA);
-    try{if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());if(c.getContentLengthLong()>limit)throw new IOException("Image too large");try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(out.size()+n>limit)throw new IOException("Image too large");out.write(buf,0,n);}return out.toByteArray();}}finally{c.disconnect();}
+    if(job!=null)job.connection=c;try{if(job!=null&&!job.live())throw new IOException("Preview cancelled");if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());if(c.getContentLengthLong()>limit)throw new IOException("Image too large");try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){if(job!=null&&!job.live())throw new IOException("Preview cancelled");if(out.size()+n>limit)throw new IOException("Image too large");out.write(buf,0,n);}return out.toByteArray();}}finally{if(job!=null)job.connection=null;c.disconnect();}
   }
   private static String metadata(JSONObject m,String key){JSONObject o=m.optJSONObject(key);if(o==null)return "";String v=Html.fromHtml(o.optString("value"),Html.FROM_HTML_MODE_LEGACY).toString().replaceAll("\\s+"," ").trim();return v.length()>180?v.substring(0,180):v;}
   static final class Photo{String id,title,thumb,thumbRemote,full,credit,source,licenseUrl;int dynamicGroup=-1;}

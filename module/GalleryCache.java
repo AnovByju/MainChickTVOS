@@ -13,8 +13,8 @@ final class GalleryCache {
     return new File(dir,hex+".cache");
   }
   static synchronized byte[] read(Context c,String key,int limit){
-    try{File f=file(c,key);if(!f.isFile()||f.length()<=0||f.length()>limit||System.currentTimeMillis()-f.lastModified()>TTL)return null;
-        try(InputStream in=new FileInputStream(f);ByteArrayOutputStream out=new ByteArrayOutputStream((int)f.length())){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>limit)return null;out.write(b,0,n);}return out.toByteArray();}
+    try{File f=file(c,key);long length=f.length();if(!f.isFile()||length<=0||length>limit||System.currentTimeMillis()-f.lastModified()>TTL)return null;
+      try(DataInputStream in=new DataInputStream(new FileInputStream(f))){byte[] bytes=new byte[(int)length];in.readFully(bytes);return in.read()==-1?bytes:null;}
     }catch(Exception ignored){return null;}
   }
   static synchronized void write(Context c,String key,byte[] bytes){

@@ -19,7 +19,18 @@ final class MacDynamicWallpapers {
   private static final String UA="MainChickTVOS/1.5.7 (personal wallpaper gallery; https://github.com/AnovByju)";
   private static final Handler MAIN=new Handler(Looper.getMainLooper());
   private static final ExecutorService IO=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"mac-wallpaper-cache");t.setDaemon(true);return t;});
-  private static final HashMap<Integer,ArrayList<Consumer<Boolean>>> PENDING=new HashMap<>();
+  private static final ThreadPoolExecutor FOREGROUND=(ThreadPoolExecutor)Executors.newFixedThreadPool(1,r->{Thread t=new Thread(r,"mac-wallpaper-selected");t.setDaemon(true);return t;});
+  private static final ThreadPoolExecutor BACKGROUND=(ThreadPoolExecutor)Executors.newFixedThreadPool(1,r->{Thread t=new Thread(r,"mac-wallpaper-next-phase");t.setDaemon(true);return t;});
+  private static final HashMap<Integer,Work> PENDING=new HashMap<>();
+  private static final class Work implements Runnable {
+    final Context app;final int index;final ArrayList<Consumer<Boolean>> callbacks=new ArrayList<>();
+    Work(Context a,int i){app=a;index=i;}
+    public void run(){
+      boolean success=false;try{download(app,index);success=true;}catch(Exception|OutOfMemoryError e){android.util.Log.w("MacDynamic","Variant "+index+" failed",e);}
+      final boolean ok=success;synchronized(PENDING){PENDING.remove(index);if(ok)RETRY.remove(index);else RETRY.put(index,System.currentTimeMillis()+90_000);}
+      MAIN.post(()->{for(Consumer<Boolean> callback:callbacks)callback.accept(ok);if(ok)scheduleCleanup(app);});
+    }
+  }
   private static final HashMap<Integer,Long> RETRY=new HashMap<>();
   private static Runnable cleanupAction;
   private static long cleanupDeadline=0;
@@ -37,19 +48,21 @@ final class MacDynamicWallpapers {
     ArrayList<OnlineWallpaperGallery.Photo> out=new ArrayList<>();
     for(int g=0;g<MacWallpaperSchedule.TITLES.length;g++){OnlineWallpaperGallery.Photo p=MacWallpaperCatalog.photos(phase(g),1).get(0);p.title=MacWallpaperSchedule.TITLES[g]+" Dynamic";p.id="mac-dynamic-"+g;p.dynamicGroup=g;p.credit="Changes with local time / Apple / 512 Pixels";out.add(p);}return out;
   }
-  static void ensure(Context context,int index,Consumer<Boolean> completion){
+  static void ensure(Context context,int index,Consumer<Boolean> completion){ensure(context,index,completion,true,false);}
+  static void ensureSelected(Context context,int index,Consumer<Boolean> completion){ensure(context,index,completion,true,true);}
+  private static void ensure(Context context,int index,Consumer<Boolean> completion,boolean foreground,boolean explicit){
     Context app=context.getApplicationContext();if(index<0||index>=MacWallpaperCatalog.size()){if(completion!=null)MAIN.post(()->completion.accept(false));return;}
     if(ready(app,index)){if(completion!=null)MAIN.post(()->completion.accept(true));return;}
     synchronized(PENDING){
-      ArrayList<Consumer<Boolean>> wait=PENDING.get(index);if(wait!=null){if(completion!=null)wait.add(completion);return;}
-      Long retry=RETRY.get(index);if(retry!=null&&System.currentTimeMillis()<retry){if(completion!=null)MAIN.post(()->completion.accept(false));return;}
-      wait=new ArrayList<>();if(completion!=null)wait.add(completion);PENDING.put(index,wait);
+      Work work=PENDING.get(index);if(work!=null){
+        if(completion!=null)work.callbacks.add(completion);
+        if(foreground&&BACKGROUND.remove(work))FOREGROUND.execute(work);
+        return;
+      }
+      Long retry=RETRY.get(index);if(!explicit&&retry!=null&&System.currentTimeMillis()<retry){if(completion!=null)MAIN.post(()->completion.accept(false));return;}
+      work=new Work(app,index);if(completion!=null)work.callbacks.add(completion);PENDING.put(index,work);
+      (foreground?FOREGROUND:BACKGROUND).execute(work);
     }
-    IO.execute(()->{
-      boolean success=false;try{download(app,index);success=true;}catch(Exception|OutOfMemoryError e){android.util.Log.w("MacDynamic","Variant "+index+" failed",e);}
-      final boolean ok=success;ArrayList<Consumer<Boolean>> callbacks;synchronized(PENDING){callbacks=PENDING.remove(index);if(ok)RETRY.remove(index);else RETRY.put(index,System.currentTimeMillis()+90_000);}
-      MAIN.post(()->{if(callbacks!=null)for(Consumer<Boolean> callback:callbacks)callback.accept(ok);if(ok)scheduleCleanup(app);});
-    });
   }
   static void prefetch(Context context,int group){
     Context app=context.getApplicationContext();if(!active(app,group)||prefetching==group)return;
@@ -59,7 +72,7 @@ final class MacDynamicWallpapers {
     if(!active(app,group)||prefetching!=group||pos>=MacWallpaperSchedule.VARIANTS[group].length){if(prefetching==group)prefetching=-1;return;}
     int index=MacWallpaperSchedule.VARIANTS[group][pos];
     if(ready(app,index)){prefetchNext(app,group,pos+1);return;}
-    ensure(app,index,ok->prefetchNext(app,group,pos+1));
+    ensure(app,index,ok->prefetchNext(app,group,pos+1),false,false);
   }
   private static void download(Context c,int index)throws Exception{
     if(ready(c,index))return;String link=MacWallpaperCatalog.photos(index,1).get(0).full;
@@ -70,8 +83,20 @@ final class MacDynamicWallpapers {
       int limit=72*1024*1024;if(conn.getResponseCode()!=200||conn.getContentLengthLong()>limit)throw new IOException("Image unavailable or too large");
       try(InputStream in=conn.getInputStream();FileOutputStream dest=new FileOutputStream(raw)){byte[] buf=new byte[32768];int n,total=0;while((n=in.read(buf))!=-1){total+=n;if(total>limit)throw new IOException("Image too large");dest.write(buf,0,n);}}
       BitmapFactory.Options b=new BitmapFactory.Options();b.inJustDecodeBounds=true;BitmapFactory.decodeFile(raw.getAbsolutePath(),b);if(b.outWidth<1000||b.outHeight<560||b.outWidth>30000||b.outHeight>30000)throw new IOException("Invalid image");
-      int sample=1;while(Math.max(b.outWidth,b.outHeight)/sample>4096)sample*=2;b.inSampleSize=sample;b.inJustDecodeBounds=false;b.inPreferredConfig=Bitmap.Config.RGB_565;
-      Bitmap im=BitmapFactory.decodeFile(raw.getAbsolutePath(),b);if(im==null)throw new IOException("Decode failed");
+      Bitmap im;
+      if(android.os.Build.VERSION.SDK_INT>=28){
+        im=android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(raw),(decoder,info,source)->{
+          android.util.Size dimensions=info.getSize();
+          float factor=Math.min(1f,3840f/Math.max(dimensions.getWidth(),dimensions.getHeight()));
+          decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+          if(factor<1f)decoder.setTargetSize(Math.max(1,Math.round(dimensions.getWidth()*factor)),Math.max(1,Math.round(dimensions.getHeight()*factor)));
+        });
+      }else{
+        int sample=1;while(Math.max(b.outWidth,b.outHeight)/sample>4096)sample*=2;
+        b.inSampleSize=sample;b.inJustDecodeBounds=false;b.inPreferredConfig=Bitmap.Config.RGB_565;
+        im=BitmapFactory.decodeFile(raw.getAbsolutePath(),b);
+      }
+      if(im==null)throw new IOException("Decode failed");
       out=File.createTempFile("mac-dynamic-save-", ".jpg",c.getCacheDir());try(FileOutputStream os=new FileOutputStream(out)){if(!im.compress(Bitmap.CompressFormat.JPEG,94,os))throw new IOException("Save failed");}finally{im.recycle();}
       android.system.Os.rename(out.getAbsolutePath(),file(c,index).getAbsolutePath());out=null;android.util.Log.i("MacDynamic","Cached variant "+index);
     }finally{conn.disconnect();raw.delete();if(out!=null)out.delete();}

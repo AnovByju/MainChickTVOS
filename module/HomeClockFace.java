@@ -21,8 +21,8 @@ final class HomeClockFace extends View {
   final Handler timer=new Handler(Looper.getMainLooper());
   String time="", date="", format="";
   long minute=Long.MIN_VALUE;
-  int style=-1;
-  final SharedPreferences.OnSharedPreferenceChangeListener styleListener=(sp,key)->{if(GlassClock.STYLE_PREF.equals(key)||GlassClock.HOME_SIZE_PREF.equals(key)||"clock".equals(key))refresh();};
+  int style=-1,color=-1;
+  final SharedPreferences.OnSharedPreferenceChangeListener styleListener=(sp,key)->{if(GlassClock.STYLE_PREF.equals(key)||GlassClock.HOME_SIZE_PREF.equals(key)||GlassClock.COLOR_PREF.equals(key)||"clock".equals(key))refresh();};
   float unit=-1, dateBaseline,dateBottom,baseUnit;
   final Runnable tick=new Runnable(){
     public void run(){
@@ -64,19 +64,20 @@ final class HomeClockFace extends View {
     final long now=System.currentTimeMillis(), m=now/60000;
     final String pref=host.getSharedPreferences("config",0).getString("clock","24");
     final float u=host.getResources().getDisplayMetrics().widthPixels/1920f*GlassClock.getHomeSize(host)/100f;
-    final int newStyle=GlassClock.getStyle(host);
-    if(minute==m&&pref.equals(format)&&unit==u&&style==newStyle)return false;
+    final int newStyle=GlassClock.getStyle(host),newColor=GlassClock.getColor(host);
+    if(minute==m&&pref.equals(format)&&unit==u&&style==newStyle&&color==newColor)return false;
     final Date instant=new Date(now);
     final String nextTime=new SimpleDateFormat("12".equals(pref)?"h:mm":"HH:mm",Locale.getDefault()).format(instant);
     final String nextDate=new SimpleDateFormat("EEE MMM d",Locale.getDefault()).format(instant);
     if(!nextTime.equals(time)||u!=unit||style!=newStyle)line.update(nextTime,76*u,newStyle);
-    if(u!=unit){
+    line.setColor(newColor);datePaint.setColor(GlassClock.dateColor(newColor));
+    if(u!=unit||color!=newColor){
       baseUnit=host.getResources().getDisplayMetrics().widthPixels/1920f;
       datePaint.setTextSize(25*baseUnit);
       dateBaseline=3*baseUnit-datePaint.ascent();dateBottom=dateBaseline+datePaint.descent();
-      datePaint.setShadowLayer(Math.max(1,3*baseUnit),0,Math.max(1,baseUnit),0xaa14263a);
+      datePaint.setShadowLayer(Math.max(1,3*baseUnit),0,Math.max(1,baseUnit),GlassClock.dateContrast(newColor));
     }
-    time=nextTime;date=nextDate;format=pref;minute=m;unit=u;style=newStyle;
+    time=nextTime;date=nextDate;format=pref;minute=m;unit=u;style=newStyle;color=newColor;
     setContentDescription(date+", "+time);
     return true;
   }
@@ -86,6 +87,7 @@ final class HomeClockFace extends View {
     if(u<=0||getHeight()<=0||getWidth()<=0||box.isEmpty())return;
     final float left=5*baseUnit;
 
+    if(color==1){datePaint.setStyle(Paint.Style.STROKE);datePaint.setStrokeWidth(Math.max(1,1.3f*baseUnit));datePaint.setColor(GlassClock.dateContrast(color));c.drawText(date,left,dateBaseline,datePaint);datePaint.setStyle(Paint.Style.FILL);datePaint.setColor(GlassClock.dateColor(color));}
     c.drawText(date,left,dateBaseline,datePaint);
     final float clockTop=dateBottom+7*baseUnit;
     final float maxTimeHeight=Math.max(1,getHeight()-clockTop-4*baseUnit);

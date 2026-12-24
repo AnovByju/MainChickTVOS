@@ -13,7 +13,6 @@ import android.bluetooth.BluetoothManager;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.content.Context;
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -62,7 +61,7 @@ import java.util.Set;
 /** Read-only system network/paired-device picker. Connections are made in native Settings. */
 final class NetworkSelection {
   private static final String BT_CONNECT="android.permission.BLUETOOTH_CONNECT";
-  private static final int REQUEST_WIFI=4201, REQUEST_BT=4202;
+  private static final int REQUEST_BT=4202;
   private NetworkSelection(){}
 
   static void show(Activity host, boolean wifi, Runnable nativeSettings, View returnFocus) {
@@ -74,7 +73,7 @@ final class NetworkSelection {
     new Panel(host,false,true,nativeSettings,returnFocus).show();
   }
 
-  private enum Need { NONE, WIFI_LOCATION, WIFI_LOCATION_ON, BLUETOOTH_CONNECT }
+  private enum Need { NONE, BLUETOOTH_CONNECT }
   private static final class Entry {
     final String name, detail;
     final boolean current;
@@ -119,10 +118,12 @@ final class NetworkSelection {
         out.note="Turn Wi-Fi on in Android settings.";return out;
       }
       out.status=active?"Wi-Fi connected":ethernet?"Wi-Fi on · Ethernet in use":"Wi-Fi on";
-      if(!granted(context,Manifest.permission.ACCESS_FINE_LOCATION)){
-        out.permission=Need.WIFI_LOCATION;out.note="Android needs location access to list Wi-Fi networks. Names stay on this TV.";return out;
+      // Location is not needed to use Android's native Wi-Fi chooser.
+      // Never ask for location or instruct the user to enable it. Only read
+      // the OS scan cache if the user already granted access independently.
+      if(!granted(context,Manifest.permission.ACCESS_FINE_LOCATION)||!locationEnabled(context)){
+        out.note="Choose a network in TV Wi-Fi settings. Location can stay off.";return out;
       }
-      if(!locationEnabled(context)){out.permission=Need.WIFI_LOCATION_ON;out.note="Android requires Location on to list Wi-Fi networks. You can still use Wi-Fi settings.";return out;}
       WifiInfo info=manager.getConnectionInfo();
       String current=info==null?"":validSsid(info.getSSID());
       if(!current.isEmpty()&&(active||info.getSupplicantState()==android.net.wifi.SupplicantState.COMPLETED)){
@@ -334,7 +335,7 @@ final class NetworkSelection {
       rows=new LinearLayout(host);rows.setOrientation(LinearLayout.VERTICAL);rows.setPadding(px(2),px(2),px(2),px(2));
       scroll.addView(rows,new ScrollView.LayoutParams(-1,-2));place(scroll,27,177,586,1);
       note=label("",20,false);note.setTextColor(0xffe1e8ef);note.setSingleLine(false);note.setMaxLines(3);place(note,32,130,576,1);
-      settings=button(display?"Picture Mode":wifi?"Wi-Fi settings":"Bluetooth settings",()->close(nativeSettings));
+      settings=button(display?"Picture Mode":wifi?"Choose Wi-Fi network":"Bluetooth settings",()->close(nativeSettings));
       done=button("Done",()->close(null));
       place(settings,32,202,370,57);place(done,417,202,191,57);
       resizeContent(0);
@@ -446,16 +447,8 @@ final class NetworkSelection {
     void request(Need need){
       close(()->{
         try{
-          if(need==Need.WIFI_LOCATION_ON){
-            try{
-              host.startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
-              Toast.makeText(host,"Turn on Location, then open Wi-Fi again.",Toast.LENGTH_LONG).show();
-            }catch(RuntimeException unavailable){nativeSettings.run();}
-            return;
-          }
           if(Build.VERSION.SDK_INT<23){nativeSettings.run();return;}
-          if(need==Need.WIFI_LOCATION)host.requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},REQUEST_WIFI);
-          else if(need==Need.BLUETOOTH_CONNECT)host.requestPermissions(new String[]{BT_CONNECT},REQUEST_BT);
+          if(need==Need.BLUETOOTH_CONNECT)host.requestPermissions(new String[]{BT_CONNECT},REQUEST_BT);
           Toast.makeText(host,"Open "+(wifi?"Wi-Fi":"Bluetooth")+" again after allowing access.",Toast.LENGTH_LONG).show();
         }catch(RuntimeException ignored){nativeSettings.run();}
       });
@@ -473,11 +466,7 @@ final class NetworkSelection {
       int priorIndex=focusRows.indexOf(focused);
       status.setText(data.status);section.setText(data.permission==Need.NONE?data.section:"Access");note.setText(data.note);
       rows.removeAllViews();focusRows.clear();
-      if(data.permission==Need.WIFI_LOCATION_ON){
-        row("Enable Location","Open Android Location settings",false,()->request(data.permission));
-      }else if(data.permission==Need.WIFI_LOCATION){
-        row("Allow location access","Show nearby Wi-Fi networks",false,()->request(data.permission));
-      }else if(data.permission==Need.BLUETOOTH_CONNECT){
+      if(data.permission==Need.BLUETOOTH_CONNECT){
         row("Show paired devices","Android Nearby devices permission required",false,()->request(data.permission));
       }
       for(Entry item:data.items)row(item.name,item.detail,item.current,()->close(nativeSettings));

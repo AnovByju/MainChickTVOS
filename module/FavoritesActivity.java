@@ -59,11 +59,16 @@ public final class FavoritesActivity extends Activity {
   @Override protected void onPause(){FocusBounce.pause(this);super.onPause();}
   @Override protected void onDestroy(){FocusBounce.destroy(this);dead=true;images.shutdownNow();super.onDestroy();}
   int px(float v){return Math.max(1,Math.round(v*scale));}
-  TextView text(String value,float size,int color,boolean bold){TextView t=new TextView(this);t.setText(value);t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(size));t.setTextColor(color);t.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));return t;}
-  GradientDrawable glass(boolean focused,float radius){
-    GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{focused?0xef505e72:0xd9333d4c,focused?0xec384454:0xda242b35});d.setCornerRadius(px(radius));if(focused)d.setStroke(px(4),0xfff4faff);return d;
+  private static float unit(Activity host){return host.getResources().getDisplayMetrics().widthPixels/1920f;}
+  private static int pxFor(Activity host,float value){return Math.max(1,Math.round(value*unit(host)));}
+  private static TextView textFor(Activity host,String value,float size,int color,boolean bold){TextView t=new TextView(host);t.setText(value);t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,pxFor(host,size));t.setTextColor(color);t.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));return t;}
+  TextView text(String value,float size,int color,boolean bold){return textFor(this,value,size,color,bold);}
+  private static GradientDrawable glassFor(Activity host,boolean focused,float radius){
+    GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{focused?0xef505e72:0xd9333d4c,focused?0xec384454:0xda242b35});d.setCornerRadius(pxFor(host,radius));if(focused)d.setStroke(pxFor(host,4),0xfff4faff);return d;
   }
-  void styleFocus(View v,float radius){v.setFocusable(true);v.setClickable(true);v.setBackground(glass(false,radius));V4Edge.apply(v,radius);v.setOnFocusChangeListener((view,focused)->{view.setBackground(glass(focused,radius));view.animate().scaleX(focused?1.025f:1f).scaleY(focused?1.025f:1f).setDuration(140).start();view.setElevation(px(focused?14:2));});}
+  GradientDrawable glass(boolean focused,float radius){return glassFor(this,focused,radius);}
+  private static void styleFocusFor(Activity host,View v,float radius){v.setFocusable(true);v.setClickable(true);v.setBackground(glassFor(host,false,radius));V4Edge.apply(v,radius);v.setOnFocusChangeListener((view,focused)->{view.setBackground(glassFor(host,focused,radius));view.animate().scaleX(focused?1.025f:1f).scaleY(focused?1.025f:1f).setDuration(140).start();view.setElevation(pxFor(host,focused?14:2));});}
+  void styleFocus(View v,float radius){styleFocusFor(this,v,radius);}
   void render(){
     FocusBounce.destroy(this);java.util.ArrayList<View> bounceCards=new java.util.ArrayList<>();
     LinearLayout shell=new LinearLayout(this);shell.setOrientation(LinearLayout.VERTICAL);shell.setClipChildren(false);shell.setClipToPadding(false);shell.setPadding(px(76),px(46),px(76),px(40));
@@ -115,85 +120,97 @@ public final class FavoritesActivity extends Activity {
     }catch(Exception ignored){}final Bitmap img=b;if(img!=null&&!dead)runOnUiThread(()->{if(!dead)view.setImageBitmap(img);});});}
   void play(Video v){try{Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.youtube.com/watch?v="+v.id)).setPackage("org.smarttube.stable");startActivity(i);}catch(RuntimeException e){Toast.makeText(this,"SmartTube could not open this video",Toast.LENGTH_LONG).show();}}
   static String idOf(String input){try{String val=input.trim();if(val.matches("[A-Za-z0-9_-]{11}"))return val;Uri u=Uri.parse(val);String h=u.getHost();if(h==null)return null;String id=null;if(h.equalsIgnoreCase("youtu.be"))id=u.getLastPathSegment();else if(h.equalsIgnoreCase("youtube.com")||h.toLowerCase(Locale.ROOT).endsWith(".youtube.com")){id=u.getQueryParameter("v");if(id==null&&u.getPathSegments().size()==2&&Arrays.asList("shorts","live","embed").contains(u.getPathSegments().get(0)))id=u.getLastPathSegment();}return id!=null&&id.matches("[A-Za-z0-9_-]{11}")?id:null;}catch(Exception e){return null;}}
-  private TextView dialogButton(String label,Runnable click){TextView t=text(label,33,Color.WHITE,true);t.setGravity(Gravity.CENTER);styleFocus(t,25);t.setOnClickListener(v->click.run());return t;}
+  private static TextView dialogButton(Activity host,String label,Runnable click){TextView t=textFor(host,label,33,Color.WHITE,true);t.setGravity(Gravity.CENTER);styleFocusFor(host,t,25);t.setOnClickListener(v->click.run());return t;}
+  private TextView dialogButton(String label,Runnable click){return dialogButton(this,label,click);}
   /** V4 glass: blur this Activity only, tint softly, thin lit rim and dark side edges. */
-  private final class FrostedPane extends Drawable {
-    final View view;final Bitmap blur;final Paint p=new Paint(3);final int[] loc=new int[2];final float radius;
-    FrostedPane(View v,float r){view=v;radius=px(r);Bitmap b=null;try{View content=getWindow().getDecorView();int w=content.getWidth(),h=content.getHeight();if(w>0&&h>0){b=Bitmap.createBitmap(240,135,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.scale(240f/w,135f/h);content.draw(c);FastGlassBlur.apply(b,4);}}catch(RuntimeException ignored){}blur=b;}
+  private static final class FrostedPane extends Drawable {
+    final Activity host;final View view;final Bitmap blur;final Paint p=new Paint(3);final int[] loc=new int[2];final float radius,scale;
+    FrostedPane(Activity a,View v,float r){host=a;view=v;scale=unit(host);radius=pxFor(host,r);Bitmap b=null;try{View content=host.getWindow().getDecorView();int w=content.getWidth(),h=content.getHeight();if(w>0&&h>0){b=Bitmap.createBitmap(240,135,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.scale(240f/w,135f/h);content.draw(c);FastGlassBlur.apply(b,4);}}catch(RuntimeException ignored){}blur=b;}
     @Override public void draw(Canvas c){RectF b=new RectF(getBounds());if(b.isEmpty())return;Path clip=new Path();clip.addRoundRect(b,radius,radius,Path.Direction.CW);int save=c.save();c.clipPath(clip);
       p.setShader(null);p.setStyle(Paint.Style.FILL);p.setColor(0xff18222e);c.drawRect(b,p);
-      if(blur!=null){view.getLocationOnScreen(loc);p.setFilterBitmap(true);int w=getResources().getDisplayMetrics().widthPixels,h=getResources().getDisplayMetrics().heightPixels;c.drawBitmap(blur,null,new RectF(-loc[0],-loc[1],w-loc[0],h-loc[1]),p);}
+      if(blur!=null){view.getLocationOnScreen(loc);p.setFilterBitmap(true);int w=host.getResources().getDisplayMetrics().widthPixels,h=host.getResources().getDisplayMetrics().heightPixels;c.drawBitmap(blur,null,new RectF(-loc[0],-loc[1],w-loc[0],h-loc[1]),p);}
       p.setShader(new LinearGradient(0,b.top,0,b.bottom,new int[]{0xc7333d4c,0xd1232c38,0xc92a3442},null,Shader.TileMode.CLAMP));c.drawRect(b,p);
       p.setShader(new LinearGradient(b.left,0,b.right,0,new int[]{0x3f000000,0x00000000,0x00000000,0x3f000000},new float[]{0,.07f,.93f,1},Shader.TileMode.CLAMP));c.drawRect(b,p);p.setShader(null);c.restoreToCount(save);
-      b.inset(px(1),px(1));V4Edge.drawRim(c,b,radius,scale);
+      b.inset(pxFor(host,1),pxFor(host,1));V4Edge.drawRim(c,b,radius,scale);
     }
     @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}@Override public void setAlpha(int a){}@Override public void setColorFilter(ColorFilter f){}
   }
-  private final class GlassPopup extends android.app.Dialog{
+  private static final class GlassPopup extends android.app.Dialog{
     final View body;boolean closing;Runnable next;
-    GlassPopup(View v){super(FavoritesActivity.this);body=v;requestWindowFeature(Window.FEATURE_NO_TITLE);}
+    GlassPopup(Activity host,View v){super(host);body=v;requestWindowFeature(Window.FEATURE_NO_TITLE);}
     @Override public void dismiss(){if(closing)return;closing=true;if(!isShowing()||!body.isAttachedToWindow()){super.dismiss();if(next!=null)next.run();return;}body.animate().cancel();body.animate().alpha(0f).scaleX(.94f).scaleY(.94f).setDuration(165).setInterpolator(new android.view.animation.AccelerateInterpolator(1.2f)).withEndAction(()->{GlassPopup.super.dismiss();if(next!=null)next.run();}).start();}
     void dismissThen(Runnable task){next=task;dismiss();}
   }
   private void transition(android.app.Dialog d,Runnable next){if(d instanceof GlassPopup)((GlassPopup)d).dismissThen(next);else{d.dismiss();next.run();}}
-  private android.app.Dialog pane(LinearLayout body,int width){
-    GlassPopup d=new GlassPopup(body);body.setBackground(new FrostedPane(body,38));body.setPadding(px(35),px(28),px(35),px(30));body.setClipChildren(false);body.setClipToPadding(false);d.setContentView(body);
+  private static android.app.Dialog pane(Activity host,LinearLayout body,int width){
+    GlassPopup d=new GlassPopup(host,body);body.setBackground(new FrostedPane(host,body,38));body.setPadding(pxFor(host,35),pxFor(host,28),pxFor(host,35),pxFor(host,30));body.setClipChildren(false);body.setClipToPadding(false);d.setContentView(body);
     Window w=d.getWindow();if(w!=null){w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.setWindowAnimations(0);w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);w.setDimAmount(.37f);w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
-    body.setAlpha(.15f);body.setScaleX(.92f);body.setScaleY(.92f);d.show();UiSound.attach(d);if(w!=null)w.setLayout(px(width),-2);d.setOnKeyListener((q,k,e)->{if(k==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)d.dismiss();return true;}return d.closing;});
+    body.setAlpha(.15f);body.setScaleX(.92f);body.setScaleY(.92f);d.show();UiSound.attach(d);if(w!=null)w.setLayout(pxFor(host,width),-2);d.setOnKeyListener((q,k,e)->{if(k==KeyEvent.KEYCODE_BACK){if(e.getAction()==KeyEvent.ACTION_UP)d.dismiss();return true;}return d.closing;});
     body.animate().alpha(1).scaleX(1).scaleY(1).setDuration(250).setInterpolator(new android.view.animation.OvershootInterpolator(.55f)).start();return d;
   }
+  private android.app.Dialog pane(LinearLayout body,int width){return pane(this,body,width);}
   private void showEditor(){
-    LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);TextView editTitle=text("Edit Favorites",41,Color.WHITE,true);editTitle.setGravity(Gravity.CENTER);LinearLayout.LayoutParams headingParams=new LinearLayout.LayoutParams(-1,px(56));list.addView(editTitle,headingParams);final android.app.Dialog[] d={null};
-    for(String label:new String[]{"Add URL","Edit app logo","Edit or remove videos","Cancel"}){
-      TextView button=dialogButton(label,()->transition(d[0],()->{if(label.equals("Add URL"))edit(null);else if(label.equals("Edit app logo"))logoEditor();else if(label.equals("Edit or remove videos"))chooseVideo();}));
-      LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,px(82));lp.topMargin=px(14);list.addView(button,lp);
-    }d[0]=pane(list,640);list.getChildAt(1).requestFocus();
-  }
-  private void chooseVideo(){
-    if(videos.isEmpty()){Toast.makeText(this,"No videos to edit",Toast.LENGTH_SHORT).show();return;}
     LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);TextView header=text("Edit Favorites",42,Color.WHITE,true);header.setGravity(Gravity.CENTER);box.addView(header,new LinearLayout.LayoutParams(-1,px(60)));
-    ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);final android.app.Dialog[] d={null};
-    for(Video video:videos){TextView button=dialogButton(video.title,()->transition(d[0],()->edit(video)));button.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);button.setPadding(px(22),0,px(22),0);button.setSingleLine(true);button.setEllipsize(android.text.TextUtils.TruncateAt.END);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,px(76));lp.topMargin=px(12);list.addView(button,lp);}
-    box.addView(scroll,new LinearLayout.LayoutParams(-1,px(Math.min(5,videos.size())*88+6)));TextView cancel=dialogButton("Cancel",()->d[0].dismiss());LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,px(76));cp.topMargin=px(15);box.addView(cancel,cp);d[0]=pane(box,860);list.getChildAt(0).requestFocus();
+    final android.app.Dialog[] d={null};
+    TextView add=dialogButton("Add URL",()->transition(d[0],()->edit(null)));add.setId(View.generateViewId());add.setFocusableInTouchMode(true);
+    LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,px(76));ap.topMargin=px(12);ap.bottomMargin=px(6);box.addView(add,ap);
+    ArrayList<TextView> videoButtons=new ArrayList<>();
+    if(videos.isEmpty()){
+      TextView empty=text("No favorites yet. Add a YouTube URL above.",29,0xffdbe5f3,false);empty.setGravity(Gravity.CENTER);box.addView(empty,new LinearLayout.LayoutParams(-1,px(100)));
+    }else{
+      ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);scroll.setFocusable(false);LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);
+      for(Video video:videos){
+        TextView button=dialogButton(video.title,()->transition(d[0],()->edit(video)));button.setId(View.generateViewId());button.setFocusableInTouchMode(true);
+        button.setContentDescription("Edit or remove "+video.title);button.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);button.setPadding(px(22),0,px(22),0);button.setSingleLine(true);button.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,px(76));lp.topMargin=px(12);list.addView(button,lp);videoButtons.add(button);
+      }
+      box.addView(scroll,new LinearLayout.LayoutParams(-1,px(Math.min(5,videos.size())*88+6)));
+    }
+    TextView cancel=dialogButton("Cancel",()->d[0].dismiss());cancel.setId(View.generateViewId());cancel.setFocusableInTouchMode(true);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,px(76));cp.topMargin=px(15);box.addView(cancel,cp);
+    ArrayList<TextView> nav=new ArrayList<>();nav.add(add);nav.addAll(videoButtons);nav.add(cancel);
+    for(int i=0;i<nav.size();i++){TextView v=nav.get(i);v.setNextFocusUpId(nav.get(Math.max(0,i-1)).getId());v.setNextFocusDownId(nav.get(Math.min(nav.size()-1,i+1)).getId());v.setNextFocusLeftId(v.getId());v.setNextFocusRightId(v.getId());}
+    d[0]=pane(box,860);add.requestFocus();
   }
-  private GradientDrawable optionBg(boolean selected,boolean focused,int group,int i){
-    GradientDrawable d=group==1?new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,PALETTES[i]):glass(focused,17);d.setCornerRadius(px(17));d.setStroke(px(focused?4:selected?3:1),focused?Color.WHITE:selected?0xffffd679:0x66bfd0e3);return d;
+  private static GradientDrawable optionBg(Activity host,boolean selected,boolean focused,int group,int i){
+    GradientDrawable d=group==1?new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,PALETTES[i]):glassFor(host,focused,17);d.setCornerRadius(pxFor(host,17));d.setStroke(pxFor(host,focused?4:selected?3:1),focused?Color.WHITE:selected?0xffffd679:0x66bfd0e3);return d;
   }
   private interface EntryDone{void done(String value);}
-  private void inputField(String label,String original,boolean url,EntryDone done){
-    EditText input=new EditText(this);input.setSingleLine(true);input.setText(original);input.setSelection(original.length());input.setTextSize(23);input.setInputType(InputType.TYPE_CLASS_TEXT|(url?InputType.TYPE_TEXT_VARIATION_URI:0));if(!url)input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(label.equals("App name")?22:100)});
-    LinearLayout form=new LinearLayout(this);form.setPadding(px(24),0,px(24),0);form.addView(input,new LinearLayout.LayoutParams(-1,px(70)));
-    AlertDialog enter=new AlertDialog.Builder(this).setTitle(label).setView(form).setNegativeButton("Cancel",null).setPositiveButton("Done",null).create();
+  private static void inputField(Activity host,String label,String original,boolean url,EntryDone done){
+    EditText input=new EditText(host);input.setSingleLine(true);input.setText(original);input.setSelection(original.length());input.setTextSize(23);input.setInputType(InputType.TYPE_CLASS_TEXT|(url?InputType.TYPE_TEXT_VARIATION_URI:0));if(!url)input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(label.equals("App name")?22:100)});
+    LinearLayout form=new LinearLayout(host);form.setPadding(pxFor(host,24),0,pxFor(host,24),0);form.addView(input,new LinearLayout.LayoutParams(-1,pxFor(host,70)));
+    AlertDialog enter=new AlertDialog.Builder(host).setTitle(label).setView(form).setNegativeButton("Cancel",null).setPositiveButton("Done",null).create();
     if(enter.getWindow()!=null)enter.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-    PopupMotion.show(enter);if(enter.getWindow()!=null)enter.getWindow().setBackgroundDrawable(glass(false,30));enter.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Color.WHITE);enter.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(0xffdbe5f3);input.requestFocus();enter.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{String value=input.getText().toString().trim();if(value.isEmpty()||(url&&idOf(value)==null)){input.setError(url?"Enter a valid YouTube URL":"Enter a name");return;}done.done(value);enter.dismiss();});
+    PopupMotion.show(enter);if(enter.getWindow()!=null)enter.getWindow().setBackgroundDrawable(glassFor(host,false,30));enter.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Color.WHITE);enter.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(0xffdbe5f3);input.requestFocus();enter.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{String value=input.getText().toString().trim();if(value.isEmpty()||(url&&idOf(value)==null)){input.setError(url?"Enter a valid YouTube URL":"Enter a name");return;}done.done(value);enter.dismiss();});
   }
-  private void logoEditor(){
+  private void inputField(String label,String original,boolean url,EntryDone done){inputField(this,label,original,url,done);}
+  public static void showLogoEditor(Activity host){
+    if(host==null||host.isFinishing()||host.isDestroyed())return;appearance(host);
     final int[] selected={appIcon,appColor,appGlyph,appText};final String[] title={appName};final android.app.Dialog[] d={null};
-    LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setClipChildren(false);box.setClipToPadding(false);
-    box.addView(text("Customize app logo",38,Color.WHITE,true));
-    ImageView preview=new ImageView(this);preview.setScaleType(ImageView.ScaleType.FIT_CENTER);LinearLayout.LayoutParams iv=new LinearLayout.LayoutParams(-1,px(110));iv.topMargin=px(3);iv.bottomMargin=px(5);box.addView(preview,iv);
+    LinearLayout box=new LinearLayout(host);box.setOrientation(LinearLayout.VERTICAL);box.setClipChildren(false);box.setClipToPadding(false);
+    box.addView(textFor(host,"Customize app logo",38,Color.WHITE,true));
+    ImageView preview=new ImageView(host);preview.setScaleType(ImageView.ScaleType.FIT_CENTER);LinearLayout.LayoutParams iv=new LinearLayout.LayoutParams(-1,pxFor(host,110));iv.topMargin=pxFor(host,3);iv.bottomMargin=pxFor(host,5);box.addView(preview,iv);
     Runnable update=()->preview.setImageDrawable(bannerFor(title[0],selected[0],selected[1],selected[2],selected[3]));
-    final TextView name=dialogButton("Name: "+title[0],()->{});name.setOnClickListener(v->inputField("App name",title[0],false,value->{title[0]=value;name.setText("Name: "+value);update.run();name.requestFocus();}));name.setId(View.generateViewId());LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,px(58));np.bottomMargin=px(10);box.addView(name,np);
+    final TextView name=dialogButton(host,"Name: "+title[0],()->{});name.setOnClickListener(v->inputField(host,"App name",title[0],false,value->{title[0]=value;name.setText("Name: "+value);update.run();name.requestFocus();}));name.setId(View.generateViewId());LinearLayout.LayoutParams np=new LinearLayout.LayoutParams(-1,pxFor(host,58));np.bottomMargin=pxFor(host,10);box.addView(name,np);
     String[][] labels={ICONS,COLORS,GLYPHS,GLYPHS};TextView[][] buttons={new TextView[ICONS.length],new TextView[COLORS.length],new TextView[GLYPHS.length],new TextView[GLYPHS.length]};ArrayList<TextView[]> nav=new ArrayList<>();
     Runnable refresh=()->{
-      for(int group=0;group<4;group++)for(int i=0;i<buttons[group].length;i++){TextView b=buttons[group][i];if(b==null)continue;boolean chosen=selected[group]==i;b.setBackground(optionBg(chosen,b.isFocused(),group,i));V4Edge.apply(b,17);b.setText((chosen?"✓ ":"")+labels[group][i]);b.setTextColor(group==1&&lightBg(i)?0xff1d1d20:group>=2&&i>1&&i!=2?GLYPH_COLORS[i]:Color.WHITE);b.setContentDescription(labels[group][i]+(chosen?", selected":""));}
+      for(int group=0;group<4;group++)for(int i=0;i<buttons[group].length;i++){TextView b=buttons[group][i];if(b==null)continue;boolean chosen=selected[group]==i;b.setBackground(optionBg(host,chosen,b.isFocused(),group,i));V4Edge.apply(b,17);b.setText((chosen?"✓ ":"")+labels[group][i]);b.setTextColor(group==1&&lightBg(i)?0xff1d1d20:group>=2&&i>1&&i!=2?GLYPH_COLORS[i]:Color.WHITE);b.setContentDescription(labels[group][i]+(chosen?", selected":""));}
       update.run();
     };
     for(int group=0;group<4;group++){
-      final int g=group;box.addView(text(group==0?"Icon":group==1?"Background color":group==2?"Logo color":"Text color",25,0xffdbe5f3,true));
+      final int g=group;box.addView(textFor(host,group==0?"Icon":group==1?"Background color":group==2?"Logo color":"Text color",25,0xffdbe5f3,true));
       for(int offset=0;offset<labels[g].length;offset+=7){
-        LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);TextView[] line=new TextView[Math.min(7,labels[g].length-offset)];nav.add(line);
-        for(int j=0;j<line.length;j++){final int pos=offset+j;TextView b=text(labels[g][pos],25,Color.WHITE,true);b.setId(View.generateViewId());b.setFocusable(true);b.setFocusableInTouchMode(true);b.setClickable(true);b.setGravity(Gravity.CENTER);b.setMaxLines(1);b.setOnFocusChangeListener((v,f)->refresh.run());b.setOnClickListener(v->{selected[g]=pos;refresh.run();});buttons[g][pos]=b;line[j]=b;LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,px(48),1);lp.leftMargin=px(4);lp.rightMargin=px(4);row.addView(b,lp);}
-        LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=px(3);rp.bottomMargin=px(3);box.addView(row,rp);
+        LinearLayout row=new LinearLayout(host);row.setOrientation(LinearLayout.HORIZONTAL);TextView[] line=new TextView[Math.min(7,labels[g].length-offset)];nav.add(line);
+        for(int j=0;j<line.length;j++){final int pos=offset+j;TextView b=textFor(host,labels[g][pos],25,Color.WHITE,true);b.setId(View.generateViewId());b.setFocusable(true);b.setFocusableInTouchMode(true);b.setClickable(true);b.setGravity(Gravity.CENTER);b.setMaxLines(1);b.setOnFocusChangeListener((v,f)->refresh.run());b.setOnClickListener(v->{selected[g]=pos;refresh.run();});buttons[g][pos]=b;line[j]=b;LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,pxFor(host,48),1);lp.leftMargin=pxFor(host,4);lp.rightMargin=pxFor(host,4);row.addView(b,lp);}
+        LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=pxFor(host,3);rp.bottomMargin=pxFor(host,3);box.addView(row,rp);
       }
     }
-    LinearLayout actions=new LinearLayout(this);actions.setOrientation(LinearLayout.HORIZONTAL);
-    TextView cancel=dialogButton("Cancel",()->d[0].dismiss());cancel.setId(View.generateViewId());
-    TextView save=dialogButton("Save",()->{getSharedPreferences(PREF,0).edit().putString("app_name",title[0]).putInt("app_icon",selected[0]).putInt("app_color",selected[1]).putInt("app_glyph",selected[2]).putInt("app_text",selected[3]).apply();appearance(this);d[0].dismiss();render();});save.setId(View.generateViewId());
-    LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,px(63),1);cp.rightMargin=px(16);actions.addView(cancel,cp);actions.addView(save,new LinearLayout.LayoutParams(0,px(63),1));LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.topMargin=px(8);box.addView(actions,ap);
+    LinearLayout actions=new LinearLayout(host);actions.setOrientation(LinearLayout.HORIZONTAL);
+    TextView cancel=dialogButton(host,"Cancel",()->d[0].dismiss());cancel.setId(View.generateViewId());
+    TextView save=dialogButton(host,"Save",()->{host.getSharedPreferences(PREF,0).edit().putString("app_name",title[0]).putInt("app_icon",selected[0]).putInt("app_color",selected[1]).putInt("app_glyph",selected[2]).putInt("app_text",selected[3]).apply();refreshTile(host);d[0].dismiss();});save.setId(View.generateViewId());
+    LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,pxFor(host,63),1);cp.rightMargin=pxFor(host,16);actions.addView(cancel,cp);actions.addView(save,new LinearLayout.LayoutParams(0,pxFor(host,63),1));LinearLayout.LayoutParams ap=new LinearLayout.LayoutParams(-1,-2);ap.topMargin=pxFor(host,8);box.addView(actions,ap);
     for(int row=0;row<nav.size();row++){TextView[] line=nav.get(row);for(int i=0;i<line.length;i++){TextView b=line[i];b.setNextFocusLeftId(line[Math.max(0,i-1)].getId());b.setNextFocusRightId(line[Math.min(line.length-1,i+1)].getId());b.setNextFocusUpId(row==0?name.getId():nav.get(row-1)[Math.min(i,nav.get(row-1).length-1)].getId());b.setNextFocusDownId(row==nav.size()-1?(i<3?cancel:save).getId():nav.get(row+1)[Math.min(i,nav.get(row+1).length-1)].getId());}}
     name.setNextFocusDownId(buttons[0][selected[0]].getId());cancel.setNextFocusUpId(nav.get(nav.size()-1)[1].getId());save.setNextFocusUpId(nav.get(nav.size()-1)[4].getId());cancel.setNextFocusRightId(save.getId());save.setNextFocusLeftId(cancel.getId());
-    refresh.run();d[0]=pane(box,1360);if(d[0].getWindow()!=null)d[0].getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);buttons[0][selected[0]].requestFocus();
+    refresh.run();d[0]=pane(host,box,1360);if(d[0].getWindow()!=null)d[0].getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);buttons[0][selected[0]].requestFocus();
   }
   void edit(Video existing){
     final String[] value={existing==null?"":existing.title,existing==null?"":"https://www.youtube.com/watch?v="+existing.id};final boolean[] live={existing!=null&&existing.live};final android.app.Dialog[] d={null};

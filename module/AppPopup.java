@@ -25,6 +25,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 
 /** Glass menu for long-press actions. All actions remain the original launcher's Pick callback. */
 public final class AppPopup {
@@ -35,7 +36,10 @@ public final class AppPopup {
         try {
             Method at = Class.forName(host.getClass().getName()+"$Pick").getDeclaredMethod("at", int.class);
             at.setAccessible(true);
-            new Menu(host,anchor,actions,pick,at).open();
+            boolean favorites=FavoritesActivity.KEY.equals(anchor.getTag());
+            String[] menuActions=actions;
+            if(favorites){menuActions=Arrays.copyOf(actions,actions.length+1);menuActions[actions.length]="Edit App Logo";}
+            new Menu(host,anchor,menuActions,pick,at,actions.length,favorites).open();
         } catch(Exception error) {
             // Keep original functionality should the decorative menu be unavailable.
             android.util.Log.w("AppPopup","Glass app menu unavailable",error);
@@ -57,6 +61,8 @@ public final class AppPopup {
         final String[] actions;
         final Object pick;
         final Method at;
+        final int originalCount;
+        final boolean favorites;
         final Dialog dialog;
         final FrameLayout shell;
         final LinearLayout pane;
@@ -69,8 +75,8 @@ public final class AppPopup {
         boolean closing,dismissed;
         int chosen=-1;
 
-        Menu(Activity a,View tile,String[] options,Object callback,Method invoke) {
-            host=a;anchor=tile;actions=options;pick=callback;at=invoke;
+        Menu(Activity a,View tile,String[] options,Object callback,Method invoke,int count,boolean extraLogo) {
+            host=a;anchor=tile;actions=options;pick=callback;at=invoke;originalCount=count;favorites=extraLogo;
             unit=a.getResources().getDisplayMetrics().widthPixels/1920f;
             dialog=new Dialog(a);
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -234,7 +240,7 @@ public final class AppPopup {
             closing=true;chosen=index;
             animate(false,index<0?null:()->{
                 if(host.isFinishing())return;
-                try{at.invoke(pick,index);}
+                try{if(favorites&&index==originalCount)FavoritesActivity.showLogoEditor(host);else if(index<originalCount)at.invoke(pick,index);}
                 catch(Exception e){android.util.Log.e("AppPopup","App option failed",e);Toast.makeText(host,"App action unavailable",Toast.LENGTH_SHORT).show();}
             });
         }

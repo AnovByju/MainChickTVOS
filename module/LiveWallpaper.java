@@ -114,7 +114,7 @@ public final class LiveWallpaper {
       }catch(RuntimeException|OutOfMemoryError e){if(result!=null)result.recycle();return null;}
     }
     private static Bitmap decodeFileForDisplay(File f,Activity host){
-      BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getAbsolutePath(),o);int w=host.getResources().getDisplayMetrics().widthPixels,h=host.getResources().getDisplayMetrics().heightPixels;o.inSampleSize=1;while(o.outWidth/(o.inSampleSize*2)>=w&&o.outHeight/(o.inSampleSize*2)>=h)o.inSampleSize*=2;o.inJustDecodeBounds=false;o.inPreferredConfig=Bitmap.Config.RGB_565;o.inScaled=false;return BitmapFactory.decodeFile(f.getAbsolutePath(),o);
+      BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(f.getAbsolutePath(),o);int w=host.getResources().getDisplayMetrics().widthPixels,h=host.getResources().getDisplayMetrics().heightPixels;o.inSampleSize=1;while(o.outWidth/(o.inSampleSize*2)>=w&&o.outHeight/(o.inSampleSize*2)>=h)o.inSampleSize*=2;o.inJustDecodeBounds=false;o.inPreferredConfig=Bitmap.Config.ARGB_8888;o.inScaled=false;return BitmapFactory.decodeFile(f.getAbsolutePath(),o);
     }
     private static Bitmap fitToDisplay(Bitmap b,Activity host){
       if(b==null)return null;android.util.DisplayMetrics dm=host.getResources().getDisplayMetrics();
@@ -130,7 +130,6 @@ public final class LiveWallpaper {
       FrameLayout layer;
       GradientView gradient;
       PhotoView photos;
-      TextView credits;
       final Runnable rotate=()->{if(mode==AERIAL)photo=(photo+1)%PHOTOS.length;loadPhoto();};
       State(Activity a){host=a;}
       void attach(){
@@ -149,12 +148,7 @@ public final class LiveWallpaper {
           layer.addView(photos,new FrameLayout.LayoutParams(-1,-1));
           View shade=new View(host);shade.setBackgroundColor(0x38000000);shade.setFocusable(false);
           layer.addView(shade,new FrameLayout.LayoutParams(-1,-1));
-          credits=new TextView(host);
-          credits.setTextColor(0xaaffffff);credits.setTextSize(10f);
-          credits.setPadding(18,5,18,5);credits.setGravity(Gravity.END);
-          credits.setAlpha(0f);
-          FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END);
-          cp.setMargins(18,0,27,18);layer.addView(credits,cp);
+
         }
         parent.addView(layer,0,new FrameLayout.LayoutParams(-1,-1));
         if(photos!=null){failures=0;shownPhase=-1;loadPhoto();if(mode==MacDynamicWallpapers.MODE)MacDynamicWallpapers.prefetch(host,MacDynamicWallpapers.group(host));}
@@ -165,7 +159,28 @@ public final class LiveWallpaper {
         if(gradient!=null)gradient.running=false;
         if(layer!=null&&layer.getParent() instanceof ViewGroup)((ViewGroup)layer.getParent()).removeView(layer);
         if(photos!=null)photos.release();
-        layer=null;gradient=null;photos=null;credits=null;
+        layer=null;gradient=null;photos=null;
+      }
+      private void showMacPreview(final int group,final int phase){
+        if(photos==null||photos.current!=null)return;
+        final int ticket=++generation;
+        DECODER.execute(()->{
+          Bitmap result=null;
+          String preview=MacWallpaperCatalog.photos(phase,1).get(0).thumb;
+          try(InputStream in=host.getAssets().open(preview.substring("asset:".length()))){
+            BitmapFactory.Options options=new BitmapFactory.Options();options.inPreferredConfig=Bitmap.Config.RGB_565;
+            result=BitmapFactory.decodeStream(in,null,options);
+          }catch(Exception|OutOfMemoryError ignored){}
+          final Bitmap thumbnail=result;
+          handler.post(()->{
+            if(thumbnail==null)return;
+            if(ticket!=generation||!resumed||photos==null||photos.current!=null||mode!=MacDynamicWallpapers.MODE||
+                MacDynamicWallpapers.group(host)!=group){thumbnail.recycle();return;}
+            photos.setPhoto(thumbnail,150L);
+            if(gradient!=null)gradient.running=false;
+            HomeGlass.backdropChanged(host);
+          });
+        });
       }
       void loadMacDynamic(){
         final int group=MacDynamicWallpapers.group(host),desired=MacDynamicWallpapers.phase(group);
@@ -175,7 +190,7 @@ public final class LiveWallpaper {
           MacDynamicWallpapers.ensure(host,desired,ok->{if(ok&&resumed&&mode==MacDynamicWallpapers.MODE&&MacDynamicWallpapers.group(host)==group){handler.removeCallbacks(rotate);handler.post(rotate);}});
           if(shownPhase>=0){handler.postDelayed(rotate,TIME_CHECK_MS);return;}
           selected=MacDynamicWallpapers.fallback(host,group);
-          if(selected<0){handler.postDelayed(rotate,TIME_CHECK_MS);return;}
+          if(selected<0){showMacPreview(group,desired);handler.postDelayed(rotate,TIME_CHECK_MS);return;}
         }
         if(shownPhase==selected){handler.postDelayed(rotate,TIME_CHECK_MS);return;}
         final int chosen=selected,ticket=++generation;
@@ -183,7 +198,7 @@ public final class LiveWallpaper {
           Bitmap b=null;try{b=decodeFileForDisplay(MacDynamicWallpapers.file(host,chosen),host);}catch(Exception|OutOfMemoryError ignored){}
           final Bitmap next=fitToDisplay(b,host);handler.post(()->{
             if(ticket!=generation||!resumed||photos==null||mode!=MacDynamicWallpapers.MODE||MacDynamicWallpapers.group(host)!=group){if(next!=null)next.recycle();return;}
-            if(next!=null){shownPhase=chosen;photos.setPhoto(next,FADE_MS);if(gradient!=null)gradient.running=false;if(credits!=null){credits.setText(MacDynamicWallpapers.credit(chosen));credits.setAlpha(1f);}handler.postDelayed(()->{if(resumed&&ticket==generation)HomeGlass.backdropChanged(host);},1250);android.util.Log.i("MacDynamic","Displayed group "+group+" variant "+chosen);}
+            if(next!=null){shownPhase=chosen;photos.setPhoto(next,FADE_MS);if(gradient!=null)gradient.running=false;handler.postDelayed(()->{if(resumed&&ticket==generation)HomeGlass.backdropChanged(host);},1250);android.util.Log.i("MacDynamic","Displayed group "+group+" variant "+chosen);}
             handler.postDelayed(rotate,TIME_CHECK_MS);
           });
         });
@@ -222,7 +237,6 @@ public final class LiveWallpaper {
             failures=0;if(timed)shownPhase=chosen;
             photos.setPhoto(next,still?220L:FADE_MS);
             if(gradient!=null)gradient.running=false;
-            if(credits!=null){credits.setText(credit);credits.setAlpha(1f);}
             if(!still)handler.postDelayed(rotate,timed?TIME_CHECK_MS:ROTATION_MS);handler.postDelayed(()->{if(resumed&&generation==ticket)HomeGlass.backdropChanged(host);},still?300:1250);
           });
         });

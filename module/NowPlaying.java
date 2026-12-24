@@ -34,6 +34,11 @@ public final class NowPlaying {
     if(!(root instanceof FrameLayout))return;
     State s=state(host);s.attach((FrameLayout)root,firstApp,control);
   }
+  public static void openFromControlCenter(Activity a){
+    State s=STATES.get(a);
+    if(s!=null&&s.controller!=null&&s.icon!=null&&s.icon.isShown())s.open();
+    else Toast.makeText(a,"No active media session",Toast.LENGTH_SHORT).show();
+  }
   public static void resume(Activity a){state(a).resume();}
   public static void pause(Activity a){State s=STATES.get(a);if(s!=null)s.pause();}
   public static void destroy(Activity a){State s=STATES.remove(a);if(s!=null)s.destroy();}

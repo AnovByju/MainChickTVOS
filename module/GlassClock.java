@@ -9,6 +9,13 @@ public final class GlassClock extends TextClock {
   public static final String[] STYLE_LABELS={"Modern","Condensed","Classic","Thin","Light","Mono","Serif","Bold","Italic"};
   public static final String STYLE_PREF="clockStyle";
   public static final String HOME_SIZE_PREF="clockHomeSize";
+  public static final String COLOR_PREF="clockColor";
+  public static final String[] COLOR_LABELS={"White","Black","Gray"};
+  private static int clampColor(int index){return Math.max(0,Math.min(2,index));}
+  public static int getColor(Context c){return clampColor(c.getSharedPreferences("config",0).getInt(COLOR_PREF,0));}
+  public static void setColor(Context c,int index){c.getSharedPreferences("config",0).edit().putInt(COLOR_PREF,clampColor(index)).apply();}
+  static int dateColor(int index){return index==1?0xff181b1e:index==2?0xff9a9a9a:0xfff8fcff;}
+  static int dateContrast(int index){return index==1?0xdde8edf2:0xd414263a;}
   private static final Typeface[] STYLES={
     Typeface.create("sans-serif-medium",Typeface.NORMAL),
     Typeface.create("sans-serif-condensed",Typeface.BOLD),
@@ -31,7 +38,7 @@ public final class GlassClock extends TextClock {
   public GlassClock(Context context){super(context);setIncludeFontPadding(false);setSingleLine(true);setTypeface(CLOCK_FONT);setFontFeatureSettings("tnum");setGravity(android.view.Gravity.CENTER);}
   @Override protected void onDraw(Canvas c){
     String text=getText().toString().replaceFirst("(?i)\\s*(am|pm)$","");if(text.isEmpty())return;
-    float size=getTextSize();line.update(text,size,getStyle(getContext()));
+    float size=getTextSize();line.setColor(getColor(getContext()));line.update(text,size,getStyle(getContext()));
     float x=(getWidth()-line.visible.width())/2-line.visible.left,y=(getHeight()-line.bounds.height())/2-line.bounds.top;
     c.save();c.translate(x,y);line.draw(c,Math.max(1,size*.027f),null,null);c.restore();
     if(line.animating()&&isShown())postInvalidateOnAnimation();
@@ -51,6 +58,7 @@ public final class GlassClock extends TextClock {
     int style=-1;
     long began=-1;
     DigitLine(){glyph.setTypeface(CLOCK_FONT);}
+    void setColor(int color){brush.setColor(color);}
     String normalized(String str){
       // Keep natural one-digit hours without a leading blank or AM/PM suffix.
       return str;
@@ -118,21 +126,27 @@ public final class GlassClock extends TextClock {
     final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     final RectF last=new RectF();
     LinearGradient face,gloss,rim;int outlineOpacity=190;float outlineWidth=3.5f;
+    int color=0;
+    void setColor(int index){index=clampColor(index);if(color!=index){color=index;face=null;}}
+    int outlineColor(){return color==1?0xffe2e7eb:0xff111b2d;}
     void prepare(RectF box){
       if(face!=null&&last.equals(box))return;
       last.set(box);
-      face=new LinearGradient(box.left,box.top,box.right,box.bottom,new int[]{0xfff5fbff,0xffa6bdcf,0xffe1f1ff,0xff7f9db7,0xffe6f5ff},new float[]{0,.27f,.50f,.76f,1},Shader.TileMode.CLAMP);
-      gloss=new LinearGradient(box.left,box.top,box.right,box.bottom,new int[]{0xd0ffffff,0x446f91b0,0xb8e4f1ff,0x4a536d88},new float[]{0,.35f,.54f,1},Shader.TileMode.CLAMP);
-      rim=new LinearGradient(box.left,box.top,box.right,box.bottom,new int[]{0xffffffff,0xfff6fbff,0xff8498ae,0xffdeefff},new float[]{0,.32f,.68f,1},Shader.TileMode.CLAMP);
+      int[] faceColors=color==1?new int[]{0xff33383d,0xff0e1115,0xff292d31,0xff080b0e,0xff303438}:color==2?new int[]{0xffbfc2c5,0xff777c81,0xffaeb3b6,0xff686d72,0xffb9bdc0}:new int[]{0xfff5fbff,0xffa6bdcf,0xffe1f1ff,0xff7f9db7,0xffe6f5ff};
+      int[] glossColors=color==1?new int[]{0x506e737a,0x4420262c,0x785b6269,0x4a12171c}:color==2?new int[]{0x80d2d5d8,0x44777b81,0x90bfc3c6,0x4a53585d}:new int[]{0xd0ffffff,0x446f91b0,0xb8e4f1ff,0x4a536d88};
+      int[] rimColors=color==1?new int[]{0xff8e979f,0xff646d76,0xff39424a,0xff737d86}:color==2?new int[]{0xffeceeef,0xffbcbfc2,0xff676c70,0xffc8cbce}:new int[]{0xffffffff,0xfff6fbff,0xff8498ae,0xffdeefff};
+      face=new LinearGradient(box.left,box.top,box.right,box.bottom,faceColors,new float[]{0,.27f,.50f,.76f,1},Shader.TileMode.CLAMP);
+      gloss=new LinearGradient(box.left,box.top,box.right,box.bottom,glossColors,new float[]{0,.35f,.54f,1},Shader.TileMode.CLAMP);
+      rim=new LinearGradient(box.left,box.top,box.right,box.bottom,rimColors,new float[]{0,.32f,.68f,1},Shader.TileMode.CLAMP);
     }
     void draw(Canvas c,Path path,RectF box,float edge,Bitmap refract,RectF target){
       draw(c,path,box,edge,refract,target,255);
     }
     void draw(Canvas c,Path path,RectF box,float edge,Bitmap refract,RectF target,int opacity){
       if(box.isEmpty()||path.isEmpty()||opacity<=0)return;prepare(box);
-      p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(edge*outlineWidth);p.setColor(0xbe111b2d);p.setAlpha(outlineOpacity*opacity/255);c.drawPath(path,p);
+      p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(edge*outlineWidth);p.setColor(outlineColor());p.setAlpha((color==1?Math.max(180,outlineOpacity):outlineOpacity)*opacity/255);c.drawPath(path,p);
       p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setAlpha(opacity);p.setShader(face);c.drawPath(path,p);p.setShader(null);
-      if(refract!=null&&!refract.isRecycled()&&target!=null){c.save();c.clipPath(path);p.setAlpha(82*opacity/255);c.drawBitmap(refract,null,target,p);c.restore();p.setAlpha(opacity);p.setShader(gloss);c.drawPath(path,p);p.setShader(null);}
+      if(refract!=null&&!refract.isRecycled()&&target!=null){c.save();c.clipPath(path);p.setAlpha((color==1?38:color==2?62:82)*opacity/255);c.drawBitmap(refract,null,target,p);c.restore();p.setAlpha(opacity);p.setShader(gloss);c.drawPath(path,p);p.setShader(null);}
       p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(edge);p.setAlpha(opacity);p.setShader(rim);c.drawPath(path,p);p.setShader(null);
     }
   }
