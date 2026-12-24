@@ -117,7 +117,11 @@ def manifest_test(data):
     assert count.get('com.ansub.tvhome')==1,count
     print('Manifest:',count)
     from dream_manifest import extend_dream
-    return extend_dream(bytes(b))
+    updated=extend_dream(bytes(b))
+    if package_name=='com.ansub.tvnext':
+        from version_manifest import set_version
+        updated=set_version(updated)
+    return updated
 if __import__('sys').argv[-1]=='package':
     with zipfile.ZipFile(base) as inp,zipfile.ZipFile(root/'v4-unsigned.apk','w') as out:
         for ent in inp.infolist():

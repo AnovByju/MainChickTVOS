@@ -399,7 +399,8 @@ public final class GlassControlCenter {
   }
   private void chooseLargeWidget(){
     ArrayList<Tile> choices=new ArrayList<>();ArrayList<String> labels=new ArrayList<>();
-    for(String key:LARGE_TYPES){Tile t=findControl(key);if(t!=null){choices.add(t);labels.add(controlLabel(t)+(key.equals(largeType)?"  (current)":""));}}
+    for(String key:LARGE_TYPES){Tile t=findControl(key);if(t!=null&&!hidden.contains(key)){choices.add(t);labels.add(controlLabel(t)+(key.equals(largeType)?"  (current)":""));}}
+    if(choices.isEmpty()){Toast.makeText(host,"Add a compatible control before choosing a large widget.",Toast.LENGTH_SHORT).show();return;}
     new PopupMotion.Builder(host).setTitle("Choose large widget").setItems(labels.toArray(new String[0]),(d,i)->{
       String next=choices.get(i).type;swapLargePosition(largeType,next);largeType=next;hidden.remove(next);
       for(Tile t:items)updateEditorTile(t);Tile selected=findControl(next);if(selected!=null)selected.requestFocus();

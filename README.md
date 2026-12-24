@@ -1,6 +1,6 @@
 # MainChickTVOS
 
-A lightweight Android TV launcher with a tvOS-inspired glass interface, designed and tested on a Hisense Android 11 TV. This is the MainChickTVOS V4.2 preview release.
+A lightweight Android TV launcher with a tvOS-inspired glass interface, designed and tested on a Hisense Android 11 TV. This is the MainChickTVOS V4.2.1 preview release.
 
 ## Features
 
@@ -32,7 +32,7 @@ Date and adjustable glass clock, a bottom-aligned dock with large app tiles, a r
 
 ![Control Center](screenshots/control-center.png)
 
-Quick access to Wi-Fi, Bluetooth, Picture Mode, Standby, sleep timer, memory cleaning, audio, TV inputs, wallpapers, brightness, apps and settings. Hold OK on the Control Center logo (including while the panel is open) to enter edit mode. Select a control to add or remove it; use Large widget to swap the large tile with any compatible control of the same size, then Done to save. All widgets gently bounce while editing. Press OK on Wi-Fi or Bluetooth for the compact wallpaper-blurred selection panels; hold OK for native settings. Press OK on Picture Mode to open the TV's native picture preset selector; hold OK for full picture settings. Hold OK on Standby for launcher appearance settings. Brightness uses the actual Android system slider on supported hardware after optional user-granted Modify system settings access. On the tested Hisense Android 11 model, the generic Android value does not control the panel, so the row opens native Picture/Backlight settings instead.
+Quick access to Wi-Fi, Bluetooth, Picture Mode, Standby, sleep timer, memory cleaning, audio, TV inputs, wallpapers, brightness, apps and settings. Hold OK on the Control Center logo (including while the panel is open) to enter edit mode. Select a control to add or remove it; use Large widget to swap with currently enabled compatible controls with a compatible control currently enabled in Control Center, at the same size, then Done to save. All widgets gently bounce while editing. Press OK on Wi-Fi or Bluetooth for the compact wallpaper-blurred selection panels; hold OK for native settings. Press OK on Picture Mode to open the TV's native picture preset selector; hold OK for full picture settings. Hold OK on Standby for launcher appearance settings. Brightness uses the actual Android system slider on supported hardware after optional user-granted Modify system settings access. On the tested Hisense Android 11 model, the generic Android value does not control the panel, so the row opens native Picture/Backlight settings instead.
 
 ### Wallpaper gallery
 
@@ -66,9 +66,9 @@ Large thumbnail cards make it easy to jump directly to saved YouTube videos or l
 
 ## Install MainChickTVOS on your TV
 
-**No root, factory reset, Android Studio or source build needed.** The signed [MainChickTVOS-V4.2-Preview.apk](release/MainChickTVOS-V4.2-Preview.apk) is ready to sideload if your Android TV permits ADB installs. Download the public signed APK from [GitHub Releases](https://github.com/AnovByju/MainChickTVOS/releases/tag/v4.2).
+**No root, factory reset, Android Studio or source build needed.** The signed [MainChickTVOS-V4.2.1.apk](release/MainChickTVOS-V4.2.1.apk) is ready to sideload if your Android TV permits ADB installs. Download the public signed APK from [GitHub Releases](https://github.com/AnovByju/MainChickTVOS/releases/tag/v4.2.1).
 
-**Upgrade note:** V4.2 Preview uses a new Android package (`com.ansub.tvnext`) and signing key because the original V4.1 release signing credential is unavailable. It installs alongside V4.1 (`com.ansub.tvtest`) and does not automatically import its local settings or favorites. Keep your working launcher installed, test the preview, and choose it as Home only if you wish. [V4.1 remains available](https://github.com/AnovByju/MainChickTVOS/releases/tag/v4.1). Future V4.2-preview updates use the same new signing identity.
+**Upgrade note:** V4.2.1 uses the V4.2 Preview Android package (`com.ansub.tvnext`) and signing identity. It updates V4.2 Preview in place; the original V4.1 release uses a different identity. It installs alongside V4.1 (`com.ansub.tvtest`) and does not automatically import its local settings or favorites. Keep your working launcher installed, test the preview, and choose it as Home only if you wish. [V4.1 remains available](https://github.com/AnovByju/MainChickTVOS/releases/tag/v4.1). Future updates to this package use the same signing identity.
 
 Tested on a Hisense Android 11 TV at 1080p. Other Android TV / Google TV models may work, but are not yet verified. This is an Android launcher, not replacement firmware; Samsung Tizen, LG webOS and Apple TV are not supported. Manufacturer-specific features (especially native AirPlay and volume HUD) may not work on another model.
 
@@ -77,10 +77,10 @@ Tested on a Hisense Android 11 TV at 1080p. Other Android TV / Google TV models 
 Open an AI coding assistant with access to your own computer's terminal (such as Codex), download the signed APK from this repository, and copy the whole prompt below. A normal chat-only assistant can guide you through the same steps but cannot run commands on your computer. The prompt also sets up SmartTube Stable for Favorites playback and official AdGuard for Android TV, unless you choose to skip either companion app.
 
 ```text
-Help me safely install MainChickTVOS V4.2 Preview, SmartTube Stable, and official
+Help me safely install MainChickTVOS V4.2.1, SmartTube Stable, and official
 AdGuard for Android TV on my own Android TV using ADB.
 Repository: https://github.com/AnovByju/MainChickTVOS
-Signed APK: https://github.com/AnovByju/MainChickTVOS/releases/download/v4.2/MainChickTVOS-V4.2-Preview.apk
+Signed APK: https://github.com/AnovByju/MainChickTVOS/releases/download/v4.2.1/MainChickTVOS-V4.2.1.apk
 Package: com.ansub.tvnext
 Activity: com.ansub.tvnext/.MainActivity
 
@@ -101,10 +101,12 @@ Activity: com.ansub.tvnext/.MainActivity
    the selected device), launch com.ansub.tvnext/.MainActivity, and let
    me test the remote, apps, Home, Settings and input/casting. Check that
    Hold OK on Standby opens launcher appearance settings; hold OK on
-   the Control Center logo to customize its controls. Short OK on Wi-Fi
+   the Control Center logo to customize its controls. Large widget only
+   lists compatible controls that are currently enabled. Short OK on Wi-Fi
    or Bluetooth opens the quick panel; short OK on Picture Mode opens
    native picture presets. Holding those tiles opens native settings.
-   The preview installs alongside V4.1; never uninstall either to force an update.
+   V4.2.1 upgrades V4.2 Preview and installs alongside V4.1. Never
+   uninstall either to force an update. Keep the former Home app enabled.
    Android settings handles actual network connections and pairing.
 5. If I have not opted out, automatically download and install both
    companion apps from their official publishers using the same ADB
@@ -155,7 +157,7 @@ actually opens the app. Preserve all existing apps and settings.
 #### 1. Get the two downloads
 
 - [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools): download for your computer (Windows, macOS or Linux) and extract the ZIP.
-- [MainChickTVOS-V4.2-Preview.apk](release/MainChickTVOS-V4.2-Preview.apk): download it from [GitHub Releases](https://github.com/AnovByju/MainChickTVOS/releases/tag/v4.2), then copy it into the extracted platform-tools folder.
+- [MainChickTVOS-V4.2.1.apk](release/MainChickTVOS-V4.2.1.apk): download it from [GitHub Releases](https://github.com/AnovByju/MainChickTVOS/releases/tag/v4.2.1), then copy it into the extracted platform-tools folder.
 
 Open a terminal (PowerShell on Windows) **inside** that folder. Commands below use a local adb executable: on Windows replace every `adb` with `.\adb.exe`, on macOS/Linux use `./adb`. If adb is already on your PATH, the commands work as shown.
 
@@ -198,13 +200,13 @@ Save the last command's original HOME component somewhere safe (for example, its
 #### 4. Install and test the launcher
 
 ```sh
-adb -s TV_SERIAL install -r MainChickTVOS-V4.2-Preview.apk
+adb -s TV_SERIAL install -r MainChickTVOS-V4.2.1.apk
 adb -s TV_SERIAL shell am start -n com.ansub.tvnext/.MainActivity
 ```
 
-The install should report Success. V4.2 Preview uses package com.ansub.tvnext and a new signing identity. It installs alongside V4.1 rather than upgrading it; saved V4.1 preferences remain with the original app. For future preview updates, use the same signed package. Never uninstall an existing version just to bypass a signature error.
+The install should report Success. V4.2.1 uses package com.ansub.tvnext and the same signing identity as V4.2 Preview, so it upgrades V4.2 in place. It installs alongside V4.1 rather than upgrading it; saved V4.1 preferences remain with the original app. For future preview updates, use the same signed package. Never uninstall an existing version just to bypass a signature error.
 
-Test the remote's arrow/OK/Back buttons, open an app and return, open Control Center, and check that Settings and TV inputs still work. Hold OK on Standby for launcher appearance settings. Hold OK on the Control Center logo to edit controls, use Large widget to swap the large tile, and press Done. Press OK on Wi-Fi or Bluetooth to open the quick panel, or hold OK for native settings. Picture Mode opens the native preset selector directly. Android may ask for Location or Nearby devices permission only when you request details.
+Test the remote's arrow/OK/Back buttons, open an app and return, open Control Center, and check that Settings and TV inputs still work. Hold OK on Standby for launcher appearance settings. Hold OK on the Control Center logo to edit controls, use Large widget to swap with currently enabled compatible controls, and press Done. Press OK on Wi-Fi or Bluetooth to open the quick panel, or hold OK for native settings. Picture Mode opens the native preset selector directly. Android may ask for Location or Nearby devices permission only when you request details.
 
 #### 5. (Optional) Make it the default launcher
 
