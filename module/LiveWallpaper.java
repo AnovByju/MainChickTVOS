@@ -73,6 +73,8 @@ public final class LiveWallpaper {
     /** Returns true for live wallpaper, false for all original static and Custom modes. */
     public static boolean apply(Activity host,int index){
       if(host==null)return false;
+      android.content.SharedPreferences prefs=host.getSharedPreferences("config",0);
+      boolean restored=LocalProfileRestore.apply(host); if(restored){index=MacDynamicWallpapers.MODE;} if(!prefs.contains("wallpaper")){prefs.edit().putString("wallpaper",MacDynamicWallpapers.NAME).putInt("macDynamicGroup",1).apply();index=MacDynamicWallpapers.MODE;}
       State st=STATES.get(host);
       if(index<AERIAL||index>=AERIAL+MODES.length){
         if(st!=null){st.mode=-1;st.detach();}

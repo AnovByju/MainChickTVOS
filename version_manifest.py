@@ -1,6 +1,6 @@
 """Update equal-length versionName and integer versionCode in compiled Android XML."""
 import struct
-def set_version(data,code=21,name="4.2.1"):
+def set_version(data,code=22,name="4.2.2"):
     buf=bytearray(data)
     typ,hdr,total=struct.unpack_from("<HHI",buf)
     assert typ==3 and total==len(buf)
