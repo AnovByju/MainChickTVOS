@@ -1,18 +1,18 @@
 # MainChickTVOS
 
-A lightweight Android TV launcher with a tvOS-inspired glass interface, designed and tested on a Hisense Android 11 TV. This is the MainChickTVOS V4 release.
+A lightweight Android TV launcher with a tvOS-inspired glass interface, designed and tested on a Hisense Android 11 TV. This is the MainChickTVOS V4.1 preview release.
 
 ## Features
 
 - Bottom-aligned dock, V4 glass controls, long-press app menu, and date above the reflective clock.
-- Gentle repeated bounce only on the focused Home/Favorites tile, with a persistent on/off toggle in Standby Edit.
+- Gentle repeated bounce only on the focused Home/Favorites tile, with a persistent on/off toggle in launcher appearance settings.
 - Nine shared clock fonts, 12/24-hour format without AM/PM, fixed date-to-clock spacing, independent Home-clock size, and changed-digit-only fades.
-- Standby follows the current wallpaper, uses a rotating glass album cover, reveals playback controls on selection, auto-hides them after five seconds, and supports dismissing media until the next Standby. The intended idle stages are 6 minutes to Standby, 12 minutes to a black background with widgets, and 15 minutes to sleep, subject to Android power policy.
-- Media popover with live album art, previous/play/pause/next, and Open App; rotating Home media icon.
+- Standby follows the current wallpaper, uses a rotating glass album cover, reveals playback controls on selection, auto-hides them after five seconds, and uses four playback/open-app controls without a dismiss button. The intended idle stages are 6 minutes to Standby, 12 minutes to a black background with widgets, and 15 minutes to sleep, subject to Android power policy.
+- Media popover with live album art, previous/play/pause/next, and Open App; rotating Home media icon appears when active or paused media is available and hides when there is no media session. Artwork changes crossfade over one second on Home, Now Playing and Standby.
 - Favorites / News app with big remote-friendly 16:9 thumbnails, editable names and YouTube links, SmartTube deep linking, and customizable horizontal app icon, wordmark and color scheme. Fresh installs start with five sample Favorites: NASA Space Station, Monterey Bay Aquarium Jellyfish Cam, African Wildlife, Northern Lights and Gift from the Creator. Existing saved lists are preserved. Stream URLs can change; edit any expired stream in Favorites. The sample links are in favorites.json.
 - Native AirPlay integration on the tested Hisense: a strictly scoped TV-channel intent handler hosts the vendor AirPlay TV-input session in Android TvView. Native AirPlay settings and session creation were verified; full sender-to-TV playback requires a local casting test.
 - Consistent V4 directional glass rims and low-sheen frosted Favorites popups, clock settings, and wallpaper galleries.
-- Offline gallery plus a continuously scrolling Wikimedia Commons photo gallery and 42 Mac wallpapers, with inexpensive preloaded previews, bounded persistent gallery caching, parallel image loading and a separate high-quality display-sized download.
+- Offline gallery plus a continuously scrolling Wikimedia Commons photo gallery and 42 Mac wallpapers, with inexpensive on-demand previews in the public build, bounded persistent gallery caching, parallel image loading and a separate high-quality display-sized download.
 - 11 dynamic Mac wallpaper sets driven by local time; keeps current phases and cleans unused app-managed wallpaper downloads after three minutes.
 - Lightweight selection, click and volume-step sounds; no audio-focus requests or automatic volume changes.
 - Calibrated Hisense-only glass volume HUD overlays the existing bar visually, retaining native remote/HDMI-CEC handling. Other display configurations use the native HUD.
@@ -20,7 +20,7 @@ A lightweight Android TV launcher with a tvOS-inspired glass interface, designed
 
 ## Screenshots
 
-Captured directly from the Hisense Android TV (1920 x 1080), not mockups.
+Captured directly from the Hisense Android TV (1920 x 1080), not mockups. Some captures predate V4.1, so their labels and controls may differ.
 
 ### Home screen
 
@@ -32,7 +32,7 @@ Date and adjustable glass clock, a bottom-aligned dock with large app tiles, a r
 
 ![Control Center](screenshots/control-center.png)
 
-Quick access to Wi-Fi, Bluetooth, display, standby, sleep timer, memory cleaning, audio, TV inputs, wallpapers, volume, apps and settings. The interface uses the V4 low-sheen glass look over the current background.
+Quick access to Wi-Fi, Bluetooth, display, standby, sleep timer, memory cleaning, audio, TV inputs, wallpapers, volume, apps and settings. The interface uses the V4 low-sheen glass look over the current background. Press OK on Wi-Fi, Bluetooth, or Display for a compact quick panel that animates from the selected tile; hold OK to open native settings. Connections, pairing and picture presets are managed by the TV's native settings. Hold OK on Settings for launcher appearance settings. The Brightness slider reads Android’s system brightness and adjusts it with Left/Right after the user grants Modify system settings access on supported devices. On the tested Hisense Android 11 model, the Android value does not control the physical panel, so the row opens native TV Picture/Backlight settings instead, without requesting write access. The Display quick panel opens the real native Picture Mode chooser where the TV exposes it.
 
 ### Wallpaper gallery
 
@@ -44,19 +44,19 @@ Browse categories, scroll through online photographs, choose built-in stills or 
 
 ![Standby with live media](screenshots/standby.png)
 
-Full-screen wallpaper with a centered glass clock and date. When a supported app is playing media, its album cover rotates beside track information. Select the media widget to reveal playback controls; dismissing it hides it until the next Standby session.
+Full-screen wallpaper with a centered glass clock and date. When a supported app is playing media, its album cover rotates beside track information. Select the media widget to reveal playback controls; they automatically hide after five seconds.
 
 ### Now Playing
 
 ![Now Playing popup with album artwork](screenshots/now-playing.png)
 
-Select the media shortcut next to Control Center to open a glass popover displaying album artwork, the current song, artist, playback progress, previous/play/pause/next, and Open App. The cover updates when media metadata arrives, including artwork that becomes available after the initial track update.
+Select the media shortcut next to Control Center to open a glass popover displaying album artwork, the current song, artist, playback progress, previous/play/pause/next, and Open App. The cover crossfades over one second when artwork changes, including artwork that becomes available after the initial track update. The shortcut remains visible while media is paused and is hidden when no media session is available.
 
-### Standby Edit
+### Launcher appearance settings
 
 ![Standby and Home appearance editor](screenshots/standby-edit.png)
 
-Hold OK on the Standby tile to choose from nine clock styles, adjust Home clock size, switch between 12- and 24-hour time, and toggle selection bounce. Clock font and time format apply to both Home and Standby.
+Hold OK on the Settings tile in Control Center to choose from nine clock styles, adjust Home clock size, switch between 12- and 24-hour time, and toggle selection bounce. Clock font and time format apply to both Home and Standby.
 
 ### Favorites
 
@@ -66,7 +66,7 @@ Large thumbnail cards make it easy to jump directly to saved YouTube videos or l
 
 ## Install MainChickTVOS on your TV
 
-**No root, factory reset, Android Studio or source build needed.** The signed [MainChickTVOS-V4.apk](release/MainChickTVOS-V4.apk) is ready to sideload if your Android TV permits ADB installs. Download the public signed APK from [GitHub Releases](https://github.com/AnovByju/MainChickTVOS/releases/tag/v4).
+**No root, factory reset, Android Studio or source build needed.** The signed [MainChickTVOS-V4.1.apk](release/MainChickTVOS-V4.1.apk) is ready to sideload if your Android TV permits ADB installs. Download the public signed APK from [GitHub Releases](https://github.com/AnovByju/MainChickTVOS/releases/tag/v4.1).
 
 Tested on a Hisense Android 11 TV at 1080p. Other Android TV / Google TV models may work, but are not yet verified. This is an Android launcher, not replacement firmware; Samsung Tizen, LG webOS and Apple TV are not supported. Manufacturer-specific features (especially native AirPlay and volume HUD) may not work on another model.
 
@@ -75,10 +75,10 @@ Tested on a Hisense Android 11 TV at 1080p. Other Android TV / Google TV models 
 Open an AI coding assistant with access to your own computer's terminal (such as Codex), download the signed APK from this repository, and copy the whole prompt below. A normal chat-only assistant can guide you through the same steps but cannot run commands on your computer. The prompt also sets up SmartTube Stable for Favorites playback and official AdGuard for Android TV, unless you choose to skip either companion app.
 
 ```text
-Help me safely install MainChickTVOS V4, SmartTube Stable, and official
+Help me safely install MainChickTVOS V4.1, SmartTube Stable, and official
 AdGuard for Android TV on my own Android TV using ADB.
 Repository: https://github.com/AnovByju/MainChickTVOS
-Signed APK: release/MainChickTVOS-V4.apk
+Signed APK: https://github.com/AnovByju/MainChickTVOS/releases/download/v4.1/MainChickTVOS-V4.1.apk
 Package: com.ansub.tvtest
 Activity: com.ansub.tvtest/.MainActivity
 
@@ -97,7 +97,10 @@ Activity: com.ansub.tvtest/.MainActivity
 4. Before changing Home, record the existing HOME component and confirm
    how to restore it. Install the signed APK using adb install -r (with
    the selected device), launch com.ansub.tvtest/.MainActivity, and let
-   me test the remote, apps, Home, Settings and input/casting.
+   me test the remote, apps, Home, Settings and input/casting. Check that
+   Hold OK on Settings opens the launcher appearance editor and that
+   a short OK press on Wi-Fi, Bluetooth or Display opens a compact panel, while holding OK opens native settings.
+   Android settings handles actual network connections and pairing.
 5. If I have not opted out, automatically download and install both
    companion apps from their official publishers using the same ADB
    connection (skip any that are already installed and working):
@@ -121,9 +124,19 @@ Activity: com.ansub.tvtest/.MainActivity
    opens MainChickTVOS. Keep the stock launcher installed and enabled.
 7. Explain how to choose the old Home app again, safely uninstall
    MainChickTVOS if I wish, and turn off debugging when finished. Ask before
-   enabling optional sensitive permissions (accessibility or notification
-   access). Never root, factory-reset, uninstall or disable system apps,
-   change VPN settings without my explicit consent, change input services,\n   or erase any app data.
+   enabling optional sensitive permissions (accessibility, notification
+   access, Location or Nearby devices). Location is only needed if I
+   choose to view nearby Wi-Fi names; Nearby devices is needed on
+   Android 12+ for Bluetooth details. Do not automatically grant either,
+   enable Location, change networks, or pair devices. If I want the
+   brightness slider, explain Android's Modify system settings access
+   and let me grant it myself only where supported; otherwise use native
+   TV Picture/Backlight settings. On the tested Hisense Android 11
+   model, use native settings directly because the generic Android
+   brightness value does not control the actual panel.
+   Do not change automatic brightness or grant settings access by ADB. Never root, factory-reset, uninstall or disable system apps,
+   change VPN settings without my explicit consent, change input services,
+   or erase any app data.
    If the stock launcher overrides the new one, stop and show me safer
    device-specific options instead of forcing it.
 
@@ -137,7 +150,7 @@ actually opens the app. Preserve all existing apps and settings.
 #### 1. Get the two downloads
 
 - [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools): download for your computer (Windows, macOS or Linux) and extract the ZIP.
-- [MainChickTVOS-V4.apk](release/MainChickTVOS-V4.apk): download it from [GitHub Releases](https://github.com/AnovByju/MainChickTVOS/releases/tag/v4), then copy it into the extracted platform-tools folder.
+- [MainChickTVOS-V4.1.apk](release/MainChickTVOS-V4.1.apk): download it from [GitHub Releases](https://github.com/AnovByju/MainChickTVOS/releases/tag/v4.1), then copy it into the extracted platform-tools folder.
 
 Open a terminal (PowerShell on Windows) **inside** that folder. Commands below use a local adb executable: on Windows replace every `adb` with `.\adb.exe`, on macOS/Linux use `./adb`. If adb is already on your PATH, the commands work as shown.
 
@@ -180,13 +193,13 @@ Save the last command's original HOME component somewhere safe (for example, its
 #### 4. Install and test the launcher
 
 ```sh
-adb -s TV_SERIAL install -r MainChickTVOS-V4.apk
+adb -s TV_SERIAL install -r MainChickTVOS-V4.1.apk
 adb -s TV_SERIAL shell am start -n com.ansub.tvtest/.MainActivity
 ```
 
 The install should report Success. The Android package ID remains com.ansub.tvtest so existing installations, settings and favorites survive a normal update. For updates, use the same signed package; a signature mismatch means Android will not update that install. Do not uninstall an existing version just to bypass a signature error without backing up its settings.
 
-Test the remote's arrow/OK/Back buttons, open an app and return, open Control Center, and check that Settings and TV inputs still work. Hold OK on the Standby tile in Control Center to open Standby Edit. The **Selection bounce** On/Off setting controls the gentle animation on Home and Favorites.
+Test the remote's arrow/OK/Back buttons, open an app and return, open Control Center, and check that Settings and TV inputs still work. Hold OK on Settings in Control Center to open launcher appearance settings. Press OK on Wi-Fi, Bluetooth or Display to open the quick panel, or hold OK for native settings. Selecting a network/device opens the native settings page; picture modes remain managed by TV firmware. Android may ask for Location or Nearby devices permission only when you request details. The **Selection bounce** On/Off setting controls the gentle animation on Home and Favorites.
 
 #### 5. (Optional) Make it the default launcher
 

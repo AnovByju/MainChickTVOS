@@ -31,7 +31,12 @@ def extend_dream(data):
     addition+=(start(activity,[string_attr(label,'AirPlay input bridge'),string_attr(name,'.AirPlayShortcut'),bool_attr(exported,True)])+start(intent)+start(action,[string_attr(name,'android.intent.action.VIEW')])+end(action)+start(category,[string_attr(name,'android.intent.category.DEFAULT')])+end(category)+start(data_tag,[string_attr(scheme,'content'),string_attr(host,'android.media.tv'),string_attr(path,'/passthrough/com.mediatek.AirplayAPK/.AirPlayTvInputService')])+end(data_tag)+end(intent)+start(intent)+start(action,[string_attr(name,'android.intent.action.VIEW')])+end(action)+start(category,[string_attr(name,'android.intent.category.DEFAULT')])+end(category)+start(data_tag,[string_attr(mime,'vnd.android.cursor.item/channel'),string_attr(scheme,'content'),string_attr(host,'android.media.tv'),string_attr(path,'/passthrough/com.mediatek.AirplayAPK/.AirPlayTvInputService')])+end(data_tag)+end(intent)+end(activity))
     addition+=start(activity,[string_attr(label,'Favorite Videos'),string_attr(name,'.FavoritesActivity'),bool_attr(exported,False)])+end(activity)
     uses=ix('uses-permission')
-    normal_permissions=b''.join(start(uses,[string_attr(name,p)])+end(uses) for p in ('android.permission.INTERNET',))
+    normal_permissions=b''.join(start(uses,[string_attr(name,p)])+end(uses) for p in ('android.permission.INTERNET','android.permission.WRITE_SETTINGS'))
+    # network_selection_permissions: read-only network lists; dangerous permissions are requested by explicit UI action.
+    max_sdk=ix('maxSdkVersion')
+    network_selection_permissions=('android.permission.ACCESS_COARSE_LOCATION','android.permission.ACCESS_FINE_LOCATION','android.permission.BLUETOOTH_CONNECT')
+    normal_permissions+=b''.join(start(uses,[string_attr(name,p)])+end(uses) for p in network_selection_permissions)
+    normal_permissions+=start(uses,[string_attr(name,'android.permission.BLUETOOTH'),pack('<IIIHBBI',ns,max_sdk,U,8,0,0x10,30)])+end(uses)
     while len(blob)%4:blob.append(0)
     startoff=28+4*len(offsets);newpool=pack('<HHIIIIII',1,28,startoff+len(blob),len(offsets),0,0,startoff,0)+pack('<'+'I'*len(offsets),*offsets)+blob
     tail=data[8+sz:];pos=0;insert=None;app_start=None
@@ -44,7 +49,7 @@ def extend_dream(data):
     # Expand the resource map for newly introduced Android attribute names.
     t,h,mapsz=get('<HHI',tail,0);assert t==0x0180 and h==8
     ids=list(get('<'+'I'*((mapsz-8)//4),tail,8))
-    for idx,resid in ((scheme,0x01010027),(host,0x01010028),(path,0x0101002a),(mime,0x01010026)):
+    for idx,resid in ((scheme,0x01010027),(host,0x01010028),(path,0x0101002a),(mime,0x01010026),(max_sdk,0x01010271)):
         if idx>=len(ids):ids.extend([0]*(idx+1-len(ids)))
         assert ids[idx] in (0,resid),(idx,ids[idx],resid)
         ids[idx]=resid

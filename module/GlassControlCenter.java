@@ -3,6 +3,8 @@ import android.app.*;
 import android.animation.ValueAnimator;
 import android.view.animation.LinearInterpolator;
 import android.content.*;
+import android.database.ContentObserver;
+import android.net.Uri;
 import android.graphics.*;
 import android.graphics.drawable.ColorDrawable;
 import android.media.AudioManager;
@@ -27,7 +29,10 @@ public final class GlassControlCenter {
   private final int sw,sh,surfaceLeft;
   private final float s;
   private final ArrayList<Tile> items = new ArrayList<>();
-  private Tile volume, network, media, play;
+  private Tile brightness, network, media, play;
+  private static final int BRIGHTNESS_MIN=16, BRIGHTNESS_MAX=255, BRIGHTNESS_STEP=13;
+  private int brightnessValue=-1;private boolean brightnessAutomatic,brightnessWritable;
+  private long brightnessNoticeAt=-2000;private ContentObserver brightnessObserver;private int brightnessWriteGeneration;
   private ValueAnimator motion; private double phase=0,velocity=0; private float frost=0,frostProgress=0; private boolean closing=false; private boolean disposed=false;
   private static final java.util.WeakHashMap<Activity,GlassControlCenter> ACTIVE=new java.util.WeakHashMap<>();
   private static final java.util.WeakHashMap<Activity,Boolean> PENDING=new java.util.WeakHashMap<>();
@@ -91,9 +96,14 @@ public final class GlassControlCenter {
     surface.setBackgroundColor(Color.TRANSPARENT);
     surface.setOnClickListener(v->close(null));
     dialog.setCancelable(false); dialog.setCanceledOnTouchOutside(false);
-    dialog.setOnKeyListener((d,key,event)->{if(key==KeyEvent.KEYCODE_BACK){if(event.getAction()==KeyEvent.ACTION_UP)close(null);return true;}return closing;});
+    dialog.setOnKeyListener((d,key,event)->{
+      if(key==KeyEvent.KEYCODE_BACK){if(event.getAction()==KeyEvent.ACTION_UP)close(null);return true;}
+      // Dispatch focused slider arrows before Android performs focus search.
+      if(brightness!=null&&dialog.getCurrentFocus()==brightness&&brightnessArrow(key,event))return true;
+      return closing;
+    });
     FrameLayout.LayoutParams surfaceParams=new FrameLayout.LayoutParams(sw-surfaceLeft,Math.min(sh,px(1010)));surfaceParams.leftMargin=surfaceLeft;container.addView(surface,surfaceParams); dialog.setContentView(container);
-    dialog.setOnDismissListener(d->{disposed=true;ACTIVE.remove(host);if(motion!=null)motion.cancel();if(blurred!=null&&!blurred.isRecycled())blurred.recycle();View icon=host.getWindow().getDecorView().findViewWithTag("control-center");if(icon!=null)icon.postDelayed(()->{if(host.hasWindowFocus()&&ACTIVE.get(host)==null)icon.requestFocus();},80);});
+    dialog.setOnDismissListener(d->{disposed=true;stopBrightnessObserver();ACTIVE.remove(host);if(motion!=null)motion.cancel();if(blurred!=null&&!blurred.isRecycled())blurred.recycle();View icon=host.getWindow().getDecorView().findViewWithTag("control-center");if(icon!=null)icon.postDelayed(()->{if(host.hasWindowFocus()&&ACTIVE.get(host)==null)icon.requestFocus();},80);});
   }
   private static Bitmap snapshot(View decor,int w,int h) {
     try {
@@ -117,9 +127,151 @@ public final class GlassControlCenter {
   void openSetting(String action){
     close(()->{try {host.startActivity(new Intent(action));}catch(Exception e){try{host.startActivity(new Intent(Settings.ACTION_SETTINGS));}catch(Exception ignored){}}});
   }
-  void picture(){
-    close(()->{try{Method m=host.getClass().getMethod("openBrightness");m.invoke(host);}
-    catch(Exception e){try{host.startActivity(new Intent(Settings.ACTION_DISPLAY_SETTINGS));}catch(Exception x){try{host.startActivity(new Intent(Settings.ACTION_SETTINGS));}catch(Exception ignored){}}}});
+  private void networkSelectionShortcut(Tile tile,boolean wifi){
+    Runnable nativeAction=()->openNetworkSettings(wifi);
+    quickSelectionShortcut(tile,wifi?"Wi-Fi":"Bluetooth",()->NetworkSelection.show(host,wifi,nativeAction,tile),nativeAction);
+  }
+  private void displaySelectionShortcut(Tile tile){
+    quickSelectionShortcut(tile,"Display",()->NetworkSelection.showDisplay(host,this::pictureMode,tile),this::picture);
+  }
+  private void quickSelectionShortcut(Tile tile,String title,Runnable quickAction,Runnable nativeAction){
+    tile.sub="Hold OK for settings";tile.invalidate();
+    tile.setLongClickable(true);
+    tile.setContentDescription(title+". Press OK for quick selection; hold OK for system settings");
+    if(Build.VERSION.SDK_INT>=26)tile.setTooltipText("Hold OK for settings");
+    tile.setOnClickListener(v->{if(!closing&&!disposed)quickAction.run();});
+    tile.setOnLongClickListener(v->{if(!closing&&!disposed)nativeAction.run();return true;});
+    // Both remote actions run on release, not while the originating press is
+    // still in flight between windows. Consume this sequence ourselves so
+    // the OS cannot also dispatch the original tile's short click.
+    tile.setOnKeyListener(new View.OnKeyListener(){
+      long downAt=-1;int downKey=-1;boolean held;
+      @Override public boolean onKey(View v,int key,KeyEvent event){
+        if(key!=KeyEvent.KEYCODE_DPAD_CENTER&&key!=KeyEvent.KEYCODE_ENTER&&key!=KeyEvent.KEYCODE_NUMPAD_ENTER&&
+            key!=KeyEvent.KEYCODE_BUTTON_A&&key!=KeyEvent.KEYCODE_BUTTON_SELECT)return false;
+        if(event.getAction()==KeyEvent.ACTION_DOWN){
+          if(event.getRepeatCount()==0){downAt=event.getDownTime();downKey=key;held=false;v.setPressed(true);}
+          else if(downKey==key&&downAt==event.getDownTime())held|=event.isLongPress()||event.getEventTime()-downAt>=ViewConfiguration.getLongPressTimeout();
+        }else if(event.getAction()==KeyEvent.ACTION_UP){
+          boolean matched=downKey==key&&downAt==event.getDownTime()&&!event.isCanceled();
+          boolean longPress=matched&&(held||event.getEventTime()-downAt>=ViewConfiguration.getLongPressTimeout());
+          downAt=-1;downKey=-1;held=false;v.setPressed(false);
+          if(matched&&!closing&&!disposed){if(longPress)v.performLongClick();else v.performClick();}
+        }
+        return true;
+      }
+    });
+  }
+  private void openNetworkSettings(boolean wifi){
+    if(wifi){openSetting(Settings.ACTION_WIFI_SETTINGS);return;}
+    close(()->{try{host.startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));}
+      catch(RuntimeException ex){try{host.startActivity(new Intent("android.bluetooth.devicepicker.action.LAUNCH"));}
+        catch(RuntimeException ignored){try{host.startActivity(new Intent(Settings.ACTION_SETTINGS));}catch(RuntimeException unavailable){Toast.makeText(host,"Bluetooth settings unavailable",Toast.LENGTH_SHORT).show();}}}});
+  }
+  private void launchPictureSettings(){
+    try{Method m=host.getClass().getDeclaredMethod("openBrightness");m.setAccessible(true);m.invoke(host);}
+    catch(Exception e){try{host.startActivity(new Intent(Settings.ACTION_DISPLAY_SETTINGS));}catch(Exception x){try{host.startActivity(new Intent(Settings.ACTION_SETTINGS));}catch(Exception ignored){}}}
+  }
+  void picture(){close(this::launchPictureSettings);}
+  private void pictureMode(){
+    close(()->{
+      try{host.startActivity(new Intent("android.settings.PICTURE_MODE_SETTINGS"));}
+      catch(RuntimeException unavailable){launchPictureSettings();}
+    });
+  }
+  // This precise Android 11 Hisense firmware changes the generic Android
+  // brightness value without changing its actual panel backlight. Do not
+  // present that unrelated number as a functional slider on the tested TV.
+  static boolean nativeBacklightOnly(){
+    return Build.VERSION.SDK_INT==30&&"Hisense".equalsIgnoreCase(Build.MANUFACTURER)
+      &&"SmartTV 4K FFM".equals(Build.MODEL)&&"songshan_emH_FFM".equals(Build.PRODUCT)
+      &&"songshan".equals(Build.DEVICE);
+  }
+  private void refreshBrightness(){
+    if(nativeBacklightOnly()){
+      brightnessValue=-1;brightnessAutomatic=false;brightnessWritable=false;
+      if(brightness!=null){brightness.sub="TV backlight settings";brightness.setContentDescription("Brightness. Press OK for TV backlight settings.");brightness.invalidate();}
+      return;
+    }
+    try{
+      int raw=Settings.System.getInt(host.getContentResolver(),Settings.System.SCREEN_BRIGHTNESS,-1);
+      brightnessValue=raw>=0&&raw<=BRIGHTNESS_MAX?raw:-1;
+      brightnessAutomatic=Settings.System.getInt(host.getContentResolver(),Settings.System.SCREEN_BRIGHTNESS_MODE,
+          Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)==Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC;
+      brightnessWritable=Build.VERSION.SDK_INT>=23?Settings.System.canWrite(host):
+          host.checkCallingOrSelfPermission(android.Manifest.permission.WRITE_SETTINGS)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }catch(RuntimeException ignored){brightnessValue=-1;brightnessWritable=false;}
+    if(brightness!=null){
+      brightness.sub=brightnessValue<0?"OK for display settings":brightnessAutomatic?"Auto / OK for settings":!brightnessWritable?"OK to enable":"";
+      String level=brightnessValue<0?"Unavailable":Math.round(brightnessValue*100f/BRIGHTNESS_MAX)+" percent";
+      brightness.setContentDescription("Brightness, "+level+". "+(brightness.sub.isEmpty()?"Press left or right to adjust. OK for display settings.":brightness.sub));
+      brightness.invalidate();
+    }
+  }
+  private void startBrightnessObserver(){
+    refreshBrightness();if(nativeBacklightOnly())return;
+    try{
+      brightnessObserver=new ContentObserver(new Handler(Looper.getMainLooper())){
+        @Override public void onChange(boolean selfChange){if(!closing&&!disposed)refreshBrightness();}
+      };
+      host.getContentResolver().registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS),false,brightnessObserver);
+      host.getContentResolver().registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE),false,brightnessObserver);
+    }catch(RuntimeException ignored){stopBrightnessObserver();}
+  }
+  private void stopBrightnessObserver(){
+    if(brightnessObserver!=null){try{host.getContentResolver().unregisterContentObserver(brightnessObserver);}catch(RuntimeException ignored){}brightnessObserver=null;}
+  }
+  private void brightnessNotice(String message){
+    long now=SystemClock.uptimeMillis();
+    if(now-brightnessNoticeAt>1500){brightnessNoticeAt=now;Toast.makeText(host,message,Toast.LENGTH_SHORT).show();}
+  }
+  private boolean brightnessArrow(int key,KeyEvent event){
+    if(key!=KeyEvent.KEYCODE_DPAD_LEFT&&key!=KeyEvent.KEYCODE_DPAD_RIGHT)return false;
+    if(event.getAction()==KeyEvent.ACTION_DOWN&&!closing&&!disposed)adjustBrightness(key==KeyEvent.KEYCODE_DPAD_LEFT?-1:1);
+    return true;
+  }
+  private void adjustBrightness(int direction){
+    if(nativeBacklightOnly()){brightnessNotice("Press OK to adjust the TV backlight in picture settings.");return;}
+    refreshBrightness();
+    if(brightnessValue<0){brightnessNotice("Brightness is unavailable here. Press OK for display settings.");return;}
+    if(brightnessAutomatic){brightnessNotice("Automatic brightness is on. Press OK for display settings.");return;}
+    if(!brightnessWritable){brightnessNotice("Press OK to enable brightness control in system settings.");return;}
+    int old=brightnessValue;
+    int target=direction<0?Math.min(old,Math.max(BRIGHTNESS_MIN,old-BRIGHTNESS_STEP)):
+      Math.min(BRIGHTNESS_MAX,Math.max(BRIGHTNESS_MIN,old+BRIGHTNESS_STEP));
+    if(target==old)return;
+    try {
+      final int write=++brightnessWriteGeneration;
+      boolean changed=Settings.System.putInt(host.getContentResolver(),Settings.System.SCREEN_BRIGHTNESS,target);
+      refreshBrightness();
+      if(!changed){android.util.Log.w("AnsubBrightness","Settings provider rejected brightness write");brightnessNotice("This TV denied brightness adjustment. Press OK for display settings.");}
+      else {
+        android.util.Log.d("AnsubBrightness","Brightness request "+old+" -> "+target+"; read-back "+brightnessValue);
+        // Some TV settings providers propagate changes asynchronously. Re-read
+        // only the most recent write, avoiding a false rejection on stale data.
+        new Handler(Looper.getMainLooper()).postDelayed(()->{
+          if(closing||disposed||write!=brightnessWriteGeneration)return;
+          refreshBrightness();
+          if(brightnessValue==old){android.util.Log.w("AnsubBrightness","Brightness did not change after accepted write");brightnessNotice("Brightness did not change. Press OK for display settings.");}
+        },180);
+      }
+    }catch(RuntimeException error){android.util.Log.w("AnsubBrightness","Brightness write unavailable: "+error.getClass().getSimpleName());refreshBrightness();brightnessNotice("Brightness cannot be adjusted here. Press OK for display settings.");}
+  }
+  private void brightnessSettings(){
+    if(nativeBacklightOnly()){picture();return;}
+    refreshBrightness();
+    if(brightnessValue>=0&&!brightnessAutomatic&&!brightnessWritable&&Build.VERSION.SDK_INT>=23){
+      Intent permission=new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,Uri.parse("package:"+host.getPackageName()));
+      close(()->{try{host.startActivity(permission);}catch(RuntimeException ignored){
+        try{Method m=host.getClass().getDeclaredMethod("openBrightness");m.setAccessible(true);m.invoke(host);}catch(Exception e){
+          try{host.startActivity(new Intent(Settings.ACTION_DISPLAY_SETTINGS));}catch(RuntimeException unavailable){Toast.makeText(host,"Display settings unavailable",Toast.LENGTH_SHORT).show();}
+        }
+      }});
+    }else picture();
+  }
+  private Tile brightnessTile(int x,int y,int w,int h){
+    Tile tile=tile(x,y,w,h,"brightness","Brightness","",this::brightnessSettings);
+    brightness=tile;refreshBrightness();return tile;
   }
   void mediaKey(int code){
     if(audio==null)return;audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,code));audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,code));
@@ -133,6 +285,11 @@ public final class GlassControlCenter {
   }
   private void afterClose(Runnable action){close(()->new Handler(Looper.getMainLooper()).postDelayed(action,150));}
   private void more(){afterClose(()->show(host,true));}
+  private void launcherSettingsShortcut(Tile tile){
+    tile.setLongClickable(true);tile.setContentDescription("Settings. Press OK for TV settings; hold OK for launcher settings");
+    if(Build.VERSION.SDK_INT>=26)tile.setTooltipText("Hold OK for launcher settings");
+    tile.setOnLongClickListener(v->{afterClose(()->ClockStylePicker.show(host));return true;});
+  }
   private void powerOptions(){
     new PopupMotion.Builder(host).setTitle("Power options").setItems(new String[]{"Sleep timer / Auto power off","Start screen saver"},(d,idx)->{if(idx==0)openSetting("android.settings.TIMER_SETTINGS");else openSetting("com.google.android.pano.action.SLEEP");}).setNegativeButton("Cancel",null).show();
   }
@@ -173,26 +330,27 @@ public final class GlassControlCenter {
     }).show();
   }
   private void openPrimary(){
-    int x=sw-px(690),y=px(80),top=y+px(84),gap=px(16),cw=px(302),row=px(128),right=x+cw+gap;
-    TextView heading=new TextView(host);heading.setText("Control Center");heading.setTextColor(WHITE);heading.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(39));heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));heading.setGravity(Gravity.CENTER_VERTICAL);place(heading,x,y,px(505),px(64));
-    Tile power=tile(x,top,cw,2*row+gap,"bigDisplay","Display","Picture settings",this::picture);
-    network=tile(right,top,cw,row,"wifi","Wi-Fi",wifi(),()->openSetting(Settings.ACTION_WIFI_SETTINGS));
-    Tile focus=tile(right,top+row+gap,cw,row,"bluetooth","Bluetooth","Pair devices",()->openSetting("android.bluetooth.devicepicker.action.LAUNCH"));
+    // Keep the top-right close target clear; the panel begins just below it.
+    int x=sw-px(690),top=px(164),gap=px(16),cw=px(302),row=px(128),right=x+cw+gap;
+    Tile power=tile(x,top,cw,2*row+gap,"bigDisplay","Display","Hold OK for settings",this::picture);displaySelectionShortcut(power);
+    network=tile(right,top,cw,row,"wifi","Wi-Fi",wifi(),()->openSetting(Settings.ACTION_WIFI_SETTINGS));networkSelectionShortcut(network,true);
+    Tile focus=tile(right,top+row+gap,cw,row,"bluetooth","Bluetooth","Pair devices",()->openSetting("android.bluetooth.devicepicker.action.LAUNCH"));networkSelectionShortcut(focus,false);
     int y3=top+2*(row+gap);
-    Tile audioTile=tile(x,y3,cw,row,"standby","Standby","Hold OK to edit",()->afterClose(()->StandbyDream.preview(host)));audioTile.setLongClickable(true);audioTile.setContentDescription("Standby. Hold OK to edit clock and selection motion");audioTile.setOnLongClickListener(v->{afterClose(()->ClockStylePicker.show(host));return true;});
+    Tile audioTile=tile(x,y3,cw,row,"standby","Standby","Ambient clock",()->afterClose(()->StandbyDream.preview(host)));audioTile.setContentDescription("Standby. Press OK to preview");
     Tile timer=tile(right,y3,cw,row,"timer","Sleep Timer","TV settings",()->openSetting("android.settings.TIMER_SETTINGS"));
     int y4=y3+row+gap,diam=px(140),span=(2*cw+gap-diam)/3;
     Tile game=tile(x,y4,diam,diam,"clean","","",null);game.setContentDescription("Clean memory");game.setFocusable(true);game.setOnClickListener(v->startMemoryClean(game));if(Build.VERSION.SDK_INT>=26)game.setTooltipText("Clean memory");
     Tile access=tile(x+span,y4,diam,diam,"audio","","",()->openSetting(Settings.ACTION_SOUND_SETTINGS));access.setContentDescription("Audio settings");
     Tile guard=tile(x+2*span,y4,diam,diam,"input","","",this::inputOptions);guard.setContentDescription("TV inputs");
     Tile search=tile(x+3*span,y4,diam,diam,"wallpaper","","",()->close(()->WallpaperPicker.show(host)));search.setContentDescription("Wallpaper");if(Build.VERSION.SDK_INT>=26)search.setTooltipText("Wallpaper");
-    Tile extras=tile(x,y4+diam+gap,2*cw+gap,px(118),"volume","Sound","",null);volume=extras;volume.setFocusable(true);volume.setContentDescription("Volume. Press left or right to adjust; OK to mute.");volume.setOnClickListener(v->{if(audio!=null){audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,AudioManager.ADJUST_TOGGLE_MUTE,0);volume.invalidate();}});
+    Tile extras=brightnessTile(x,y4+diam+gap,2*cw+gap,px(118));
     int bottom=y4+diam+gap+px(118)+gap;
     Tile apps=tile(x,bottom,cw,px(92),"apps","Apps","Add to Home",()->afterClose(()->{try{Method m=host.getClass().getDeclaredMethod("showAddMenu",int.class);m.setAccessible(true);m.invoke(host,-1);}catch(Exception ex){Toast.makeText(host,"App picker unavailable",Toast.LENGTH_SHORT).show();}}));
-    Tile tv=tile(right,bottom,cw,px(92),"settings","Settings","TV settings",()->openSetting(Settings.ACTION_SETTINGS));
+    Tile tv=tile(right,bottom,cw,px(92),"settings","Settings","Hold OK to edit",()->openSetting(Settings.ACTION_SETTINGS));launcherSettingsShortcut(tv);
     for(Tile t:items)t.setId(View.generateViewId());
     link(power,0,audioTile,network,0);link(network,0,focus,0,power);link(focus,network,timer,0,power);link(audioTile,power,game,timer,0);link(timer,focus,guard,0,audioTile);
     link(game,audioTile,extras,access,0);link(access,audioTile,extras,guard,game);link(guard,timer,extras,search,access);link(search,timer,extras,0,guard);link(extras,access,apps,0,0);link(apps,extras,0,tv,0);link(tv,extras,0,0,apps);
+    extras.setNextFocusLeftId(extras.getId());extras.setNextFocusRightId(extras.getId());
     finishOpen(network);
   }
   private void open(){if(!advanced){openPrimary();return;}
@@ -200,8 +358,8 @@ public final class GlassControlCenter {
     TextView heading=new TextView(host);heading.setText("More Controls");heading.setTextColor(WHITE);heading.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(39));heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));heading.setGravity(Gravity.CENTER_VERTICAL);
     place(heading,x,y,px(622),px(64)); 
     int top=y+px(84),gap=px(16),cw=px(302),row=px(128),rh=px(270),right=x+cw+gap; 
-    network=tile(x,top,cw,row,"wifi","Wi-Fi",wifi(),()->openSetting(Settings.ACTION_WIFI_SETTINGS));
-    Tile bt=tile(x,top+row+gap,cw,row,"bluetooth","Bluetooth","Settings",()->openSetting(Settings.ACTION_BLUETOOTH_SETTINGS));
+    network=tile(x,top,cw,row,"wifi","Wi-Fi",wifi(),()->openSetting(Settings.ACTION_WIFI_SETTINGS));networkSelectionShortcut(network,true);
+    Tile bt=tile(x,top+row+gap,cw,row,"bluetooth","Bluetooth","Settings",()->openSetting(Settings.ACTION_BLUETOOTH_SETTINGS));networkSelectionShortcut(bt,false);
     media=tile(right,top,cw,rh,"media","Media","",null);media.setFocusable(false);media.setClickable(false);
     int btn=px(76),mediaY=top+rh-px(90);
     Tile prev=tile(right+px(18),mediaY,btn,btn,"prev","","",()->mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS));prev.small=true;
@@ -210,20 +368,18 @@ public final class GlassControlCenter {
     int y3=top+2*(row+gap);
     Tile input=tile(x,y3,cw,row,"input","Inputs","HDMI / TV",()->openSetting("com.google.android.intent.action.CONNECT_INPUT"));
     Tile cast=tile(right,y3,row,row,"cast","","",()->openSetting(Settings.ACTION_CAST_SETTINGS));cast.setContentDescription("Screen mirroring"); 
-    Tile settings=tile(right+cw-row,y3,row,row,"settings","","",()->openSetting(Settings.ACTION_SETTINGS));settings.setContentDescription("TV settings");
+    Tile settings=tile(right+cw-row,y3,row,row,"settings","","",()->openSetting(Settings.ACTION_SETTINGS));launcherSettingsShortcut(settings);
     int y4=y3+row+gap;
     Tile mem=tile(x,y4,cw,row,"memory","Memory",mem(),null);mem.setOnClickListener(v->memory(mem));mem.setFocusable(true);
     Tile sound=tile(right,y4,cw,row,"sound","Sound","Settings",()->openSetting(Settings.ACTION_SOUND_SETTINGS));
     int y5=y4+row+gap;
-    Tile disp=tile(x,y5,2*cw+gap,px(104),"display","Display","Picture and brightness settings",this::picture);
-    volume=tile(x,y5+px(116),2*cw+gap,px(118),"volume","Sound","",null);
-    volume.setFocusable(true);volume.setContentDescription("Volume. Press left or right to adjust; OK to mute.");
-    volume.setOnClickListener(v->{if(audio!=null){audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,AudioManager.ADJUST_TOGGLE_MUTE,0);volume.invalidate();}});
+    Tile disp=tile(x,y5,2*cw+gap,px(104),"display","Display","Hold OK for settings",this::picture);displaySelectionShortcut(disp);
+    brightnessTile(x,y5+px(116),2*cw+gap,px(118));
     for(Tile t:items)t.setId(View.generateViewId());
     link(network,0,bt,prev,0);link(bt,network,input,play,0);link(input,bt,mem,cast,0);link(mem,input,disp,sound,0);
     link(prev,0,cast,play,network);link(play,0,cast,next,prev);link(next,0,settings,0,play);
     link(cast,play,sound,settings,input);link(settings,next,sound,0,cast);link(sound,cast,disp,0,mem);
-    link(disp,mem,volume,0,0);link(volume,disp,0,0,0);
+    link(disp,mem,brightness,0,0);link(brightness,disp,0,0,0);brightness.setNextFocusLeftId(brightness.getId());brightness.setNextFocusRightId(brightness.getId());
     finishOpen(network);
   }
   private void finishOpen(Tile first){
@@ -231,7 +387,7 @@ public final class GlassControlCenter {
     w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     surface.setPivotX(sw-px(116)-surfaceLeft);surface.setPivotY(px(112));
     presentMotion();
-    dialog.show();UiSound.attach(dialog); w.setLayout(sw,sh); w.setGravity(Gravity.TOP|Gravity.LEFT);
+    dialog.show();UiSound.attach(dialog);startBrightnessObserver(); w.setLayout(sw,sh); w.setGravity(Gravity.TOP|Gravity.LEFT);
     View closeButton=new View(host){final Paint p=new Paint(3);@Override protected void onDraw(Canvas c){if(isFocused()){p.setColor(0xeaffffff);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(px(3));c.drawCircle(getWidth()/2f,getHeight()/2f,Math.min(getWidth(),getHeight())/2f-px(2),p);}}};
     FrameLayout.LayoutParams cb=new FrameLayout.LayoutParams(px(78),px(78));cb.leftMargin=sw-px(155);cb.topMargin=px(73);container.addView(closeButton,cb);closeButton.setId(View.generateViewId());closeButton.setFocusable(true);closeButton.setFocusableInTouchMode(true);closeButton.setClickable(true);closeButton.setContentDescription("Close Control Center");closeButton.setOnClickListener(v->close(null));closeButton.setOnFocusChangeListener((v,f)->v.invalidate());closeButton.setNextFocusDownId(first.getId());first.setNextFocusUpId(closeButton.getId());
     first.setFocusableInTouchMode(true);first.requestFocusFromTouch();first.requestFocus();first.postDelayed(()->{if(!closing&&!disposed&&(dialog.getCurrentFocus()==null||dialog.getCurrentFocus()==closeButton)){first.requestFocusFromTouch();first.requestFocus();}},100);
@@ -287,7 +443,10 @@ public final class GlassControlCenter {
       setOnFocusChangeListener((v,f)->{invalidate();v.animate().scaleX(f?1.035f:1f).scaleY(f?1.035f:1f).setDuration(150).setInterpolator(new DecelerateInterpolator()).start();});
     }
     @Override public boolean onKeyDown(int key,KeyEvent e){
-      if(type.equals("volume")&&(key==KeyEvent.KEYCODE_DPAD_LEFT||key==KeyEvent.KEYCODE_DPAD_RIGHT)){if(audio!=null){audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,key==KeyEvent.KEYCODE_DPAD_LEFT?AudioManager.ADJUST_LOWER:AudioManager.ADJUST_RAISE,0);invalidate();}return true;}return super.onKeyDown(key,e);
+      if(type.equals("brightness")&&brightnessArrow(key,e))return true;return super.onKeyDown(key,e);
+    }
+    @Override public boolean onKeyUp(int key,KeyEvent event){
+      if(type.equals("brightness")&&brightnessArrow(key,event))return true;return super.onKeyUp(key,event);
     }
     int brightVeil(){
       if(blurred==null||blurred.isRecycled())return 0;
@@ -303,7 +462,7 @@ public final class GlassControlCenter {
     int a(int a,int r,int g,int b){return Color.argb(a,r,g,b);}
     @Override protected void onDraw(Canvas real){
       if(getWidth()<2||getHeight()<2)return;
-      int value=type.equals("volume")&&audio!=null?audio.getStreamVolume(AudioManager.STREAM_MUSIC):-1;
+      int value=type.equals("brightness")?brightnessValue:-1;
       if(cacheW!=getWidth()||cacheH!=getHeight()||cacheClean!=cleanState||cacheVolume!=value||!java.util.Objects.equals(cacheText,sub)){
         normalCache=null;focusCache=null;cacheW=getWidth();cacheH=getHeight();cacheText=sub;cacheClean=cleanState;cacheVolume=value;
       }
@@ -319,7 +478,7 @@ public final class GlassControlCenter {
       rasterPaint.setColor(Color.WHITE);real.drawBitmap(image,null,new Rect(0,0,getWidth(),getHeight()),rasterPaint);
     }
     private void drawContent(Canvas real){
-      real.save();real.scale(s,s);float w=getWidth()/s,h=getHeight()/s;float radius=small?h/2:(type.equals("media")||type.equals("power")||type.equals("bigDisplay")?42:(type.equals("display")||type.equals("volume")||type.equals("more")?34:(title.isEmpty()&&Math.abs(w-h)<4?h/2:Math.min(62,h/2))));
+      real.save();real.scale(s,s);float w=getWidth()/s,h=getHeight()/s;float radius=small?h/2:(type.equals("media")||type.equals("power")||type.equals("bigDisplay")?42:(type.equals("display")||type.equals("brightness")||type.equals("more")?34:(title.isEmpty()&&Math.abs(w-h)<4?h/2:Math.min(62,h/2))));
       RectF r=new RectF(1.8f,1.8f,w-1.8f,h-1.8f);Path path=new Path();path.addRoundRect(r,radius,radius,Path.Direction.CW);
       // Scarfari V4: quiet 6 px / 3% downward shadow; one pane, mirrored top/bottom rim, dark sides.
       color(a(8,0,0,0));real.drawRoundRect(new RectF(0,3,w,h+3),radius,radius,p);
@@ -333,7 +492,18 @@ public final class GlassControlCenter {
       if(isFocused()){color(a(225,255,255,255));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3.0f);real.drawRoundRect(new RectF(3.5f,3.5f,w-3.5f,h-3.5f),Math.max(5,radius-2),Math.max(5,radius-2),p);}
       if(type.equals("power")||type.equals("bigDisplay")){symbol(real,type.equals("bigDisplay")?"display":"power",w/2,h*.40f,106,WHITE);font(29,true);centeredLabel(real,title,(w-p.measureText(title))/2,h*.75f,29,true);font(21,false);centeredLabel(real,sub,(w-p.measureText(sub))/2,h*.87f,21,false);real.restore();return;}
       if(type.equals("media")){color(a(32,255,255,255));real.drawRoundRect(new RectF(23,23,97,97),19,19,p);symbol(real,"music",60,60,37,WHITE);label(real,audio!=null&&audio.isMusicActive()?"Now playing":"Not Playing",25,149,27,true);real.restore();return;}
-      if(type.equals("volume")){centeredLabel(real,"Sound",28,32,27,true);float f=audio==null?0:audio.getStreamVolume(AudioManager.STREAM_MUSIC)/(float)Math.max(1,audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));float left=79,right=w-112,cy=81;symbol(real,"sound",43,cy,33,WHITE);color(a(45,255,255,255));real.drawRoundRect(new RectF(left,cy-4,right,cy+4),4,4,p);color(WHITE);real.drawRoundRect(new RectF(left,cy-4,left+(right-left)*f,cy+4),4,4,p);centeredLabel(real,Math.round(f*100)+"%",right+14,cy,23,true);real.restore();return;}
+      if(type.equals("brightness")){
+        if(nativeBacklightOnly()){
+          symbol(real,"sun",51,h/2,42,WHITE);pair(real,title,sub,96,h/2,w-146,27,21);
+          centeredLabel(real,">",w-35,h/2,36,false);real.restore();return;
+        }
+        centeredLabel(real,"Brightness",28,32,27,true);
+        if(!sub.isEmpty()){font(20,false);centeredLabel(real,sub,w-28-p.measureText(sub),32,20,false);}
+        float f=Math.max(0,brightnessValue)/(float)BRIGHTNESS_MAX,left=79,right=w-112,cy=81;
+        symbol(real,"sun",43,cy,33,WHITE);color(a(45,255,255,255));real.drawRoundRect(new RectF(left,cy-4,right,cy+4),4,4,p);
+        if(brightnessValue>=0&&f>0){color(WHITE);real.drawRoundRect(new RectF(left,cy-4,left+(right-left)*f,cy+4),4,4,p);}
+        centeredLabel(real,brightnessValue<0?"--":Math.round(f*100)+"%",right+14,cy,23,true);real.restore();return;
+      }
       if(type.equals("display")||type.equals("more")){symbol(real,type,51,h/2,40,WHITE);pair(real,title,sub,96,h/2,w-146,27,21);centeredLabel(real,"›",w-35,h/2,36,false);real.restore();return;}
       if(title.isEmpty()){
         if(type.equals("clean")){

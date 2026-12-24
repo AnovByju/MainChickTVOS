@@ -66,10 +66,9 @@ public final class StandbyDream extends DreamService {
   private static final class AlbumIcon extends View {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
-    private final Matrix matrix=new Matrix();
-    private final Path noteBeam=new Path();
-    private Bitmap artwork;
-    private BitmapShader shader;
+    private final RectF artRect=new RectF();
+    private final Path noteBeam=new Path(),artClip=new Path();
+    private final ArtworkFade artwork=new ArtworkFade(200);
     private boolean playing,ticking;
     private long lastFrame;
     private final Runnable spin=new Runnable(){@Override public void run(){
@@ -82,9 +81,8 @@ public final class StandbyDream extends DreamService {
       super(c);setFocusable(false);setClickable(false);setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
       noteBeam.moveTo(-4,-15);noteBeam.lineTo(17,-20);noteBeam.lineTo(17,-14);noteBeam.lineTo(-4,-9);noteBeam.close();
     }
-    void setArtwork(Bitmap b){
-      if(artwork==b)return;artwork=b;updateShader();invalidate();
-    }
+    void setArtwork(String key,Bitmap b){if(artwork.update(key,b))invalidate();}
+    void clearArtwork(){artwork.clear();invalidate();}
     void setSpinning(boolean value){playing=value;updateSpin();}
     private boolean canSpin(){return playing&&isAttachedToWindow()&&isShown()&&getWindowVisibility()==View.VISIBLE;}
     private void updateSpin(){
@@ -97,25 +95,19 @@ public final class StandbyDream extends DreamService {
     @Override protected void onDetachedFromWindow(){handler.removeCallbacks(spin);ticking=false;lastFrame=0;super.onDetachedFromWindow();}
     @Override protected void onVisibilityChanged(View changedView,int visibility){super.onVisibilityChanged(changedView,visibility);updateSpin();}
     @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);updateSpin();}
-    @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);updateShader();}
-    private void updateShader(){
-      shader=null;if(artwork==null||artwork.isRecycled()||getWidth()==0||getHeight()==0)return;
-      float side=Math.min(getWidth(),getHeight()),scale=Math.max(side/artwork.getWidth(),side/artwork.getHeight());
-      shader=new BitmapShader(artwork,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP);
-      matrix.setScale(scale,scale);matrix.postTranslate((getWidth()-artwork.getWidth()*scale)/2f,(getHeight()-artwork.getHeight()*scale)/2f);
-      shader.setLocalMatrix(matrix);
+    private void note(Canvas canvas,float size,int alpha){
+      if(alpha<=0)return;
+      paint.setColor(0x66596c80);paint.setAlpha(Math.round(alpha*0x66/255f));canvas.drawCircle(getWidth()/2f,getHeight()/2f,size/2f,paint);
+      canvas.save();canvas.translate(getWidth()/2f,getHeight()/2f);canvas.scale(size/72f,size/72f);
+      paint.setColor(0xfff6f6f6);paint.setAlpha(alpha);canvas.drawOval(-13,8,-1,18,paint);canvas.drawOval(5,3,17,13,paint);canvas.drawRoundRect(-4,-15,0,13,2,2,paint);canvas.drawRoundRect(13,-20,17,8,2,2,paint);canvas.drawPath(noteBeam,paint);canvas.restore();
     }
     @Override protected void onDraw(Canvas canvas){
-      super.onDraw(canvas);float size=Math.min(getWidth(),getHeight());
-      paint.setStyle(Paint.Style.FILL);paint.setShader(shader);
-      if(shader!=null){paint.setColor(Color.WHITE);canvas.drawCircle(getWidth()/2f,getHeight()/2f,size/2f,paint);}
-      else{
-        paint.setColor(0x66596c80);canvas.drawCircle(getWidth()/2f,getHeight()/2f,size/2f,paint);
-        canvas.save();canvas.translate(getWidth()/2f,getHeight()/2f);canvas.scale(size/72f,size/72f);
-        paint.setColor(0xfff6f6f6);canvas.drawOval(-13,8,-1,18,paint);canvas.drawOval(5,3,17,13,paint);canvas.drawRoundRect(-4,-15,0,13,2,2,paint);canvas.drawRoundRect(13,-20,17,8,2,2,paint);canvas.drawPath(noteBeam,paint);canvas.restore();
-      }
-      paint.setShader(null);
-      // Rotation is a property animation, not a bitmap redraw. No hardware layer duplication.
+      super.onDraw(canvas);float size=Math.min(getWidth(),getHeight()),left=(getWidth()-size)/2f,top=(getHeight()-size)/2f;
+      artRect.set(left,top,left+size,top+size);artClip.reset();artClip.addCircle(artRect.centerX(),artRect.centerY(),size/2f,Path.Direction.CW);
+      float f=artwork.fraction();canvas.save();canvas.clipPath(artClip);paint.setStyle(Paint.Style.FILL);paint.setColor(Color.WHITE);
+      artwork.draw(canvas,paint,artRect,f,alpha->note(canvas,size,alpha));canvas.restore();
+      if(f<1f&&isShown()&&getWindowVisibility()==View.VISIBLE)postInvalidateOnAnimation();
+      // The rotation remains a property transform, separate from the fading artwork.
     }
   }
 
@@ -147,7 +139,7 @@ public final class StandbyDream extends DreamService {
     private boolean playing;
     MediaAction(Context c,int kind){
       super(c);this.kind=kind;setId(View.generateViewId());setClickable(true);setFocusable(true);setFocusableInTouchMode(true);
-      setContentDescription(kind==0?"Previous":kind==1?"Play":kind==2?"Next":kind==3?"Open App":"Dismiss media");
+      setContentDescription(kind==0?"Previous":kind==1?"Play":kind==2?"Next":"Open App");
       setOnFocusChangeListener((v,f)->invalidate());
     }
     void setPlaying(boolean value){if(playing==value)return;playing=value;setContentDescription(value?"Pause":"Play");invalidate();}
@@ -162,7 +154,7 @@ public final class StandbyDream extends DreamService {
       paint.setStyle(Paint.Style.FILL);paint.setColor(0xffffffff);
       if(kind==3){paint.setTextSize(h*.31f);paint.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));paint.setTextAlign(Paint.Align.CENTER);c.drawText("Open App",w*.5f,h*.61f,paint);return;}
       float cx=w/2f,cy=h/2f,s=h*.34f;
-      if(kind==4){paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(2.8f*unit);paint.setStrokeCap(Paint.Cap.ROUND);c.drawLine(cx-s*.44f,cy-s*.44f,cx+s*.44f,cy+s*.44f,paint);c.drawLine(cx+s*.44f,cy-s*.44f,cx-s*.44f,cy+s*.44f,paint);return;} if(kind==1){if(playing){float q=s*.25f;c.drawRoundRect(cx-s*.43f,cy-s*.53f,cx-s*.43f+q,cy+s*.53f,2*unit,2*unit,paint);c.drawRoundRect(cx+s*.43f-q,cy-s*.53f,cx+s*.43f,cy+s*.53f,2*unit,2*unit,paint);}else triangle(c,cx-s*.40f,cy-s*.56f,s,1.12f*s,false);}
+      if(kind==1){if(playing){float q=s*.25f;c.drawRoundRect(cx-s*.43f,cy-s*.53f,cx-s*.43f+q,cy+s*.53f,2*unit,2*unit,paint);c.drawRoundRect(cx+s*.43f-q,cy-s*.53f,cx+s*.43f,cy+s*.53f,2*unit,2*unit,paint);}else triangle(c,cx-s*.40f,cy-s*.56f,s,1.12f*s,false);}
       else if(kind==0){c.drawRoundRect(cx-s*.55f,cy-s*.53f,cx-s*.40f,cy+s*.53f,unit,unit,paint);triangle(c,cx-s*.35f,cy-s*.53f,s*.90f,s*1.06f,true);}
       else{triangle(c,cx-s*.55f,cy-s*.53f,s*.9f,s*1.06f,false);c.drawRoundRect(cx+s*.40f,cy-s*.53f,cx+s*.55f,cy+s*.53f,unit,unit,paint);}
     }
@@ -179,13 +171,13 @@ public final class StandbyDream extends DreamService {
     private final AlbumIcon album;
     private final AlbumRim albumRim;
     private final View mediaHit;
-    private final MediaAction[] actions=new MediaAction[5];
+    private final MediaAction[] actions=new MediaAction[4];
     private Runnable exitAction;
     private Consumer<Boolean> availability;
-    private boolean controlsVisible,mediaDismissed; private final Runnable hideMediaControls=()->setControlsVisible(false);
+    private boolean controlsVisible; private final Runnable hideMediaControls=()->setControlsVisible(false);
     private float mediaX,mediaY,mediaTextX,mediaTextWidth;
     private int minuteOfHour,albumSide;
-    private Bitmap photo,glass,mediaArt;
+    private Bitmap photo,glass;
     private String selectedMode="",requestedKey="",loadedKey="",credit="";
     private int[] palette=DEFAULT_PALETTE;
     private boolean running,procedural,closing,backgroundBlack,fadingBlack;
@@ -201,7 +193,7 @@ public final class StandbyDream extends DreamService {
     private final ComponentName mediaListener;
     private MediaController media;
     private boolean listening;
-    private String mediaTitle="",mediaArtist="",mediaState="",mediaIdentity="";
+    private String mediaTitle="",mediaArtist="",mediaState="";
     private final MediaSessionManager.OnActiveSessionsChangedListener sessions=items->chooseMedia(items);
     private final MediaController.Callback mediaCallbacks=new MediaController.Callback(){
       @Override public void onMetadataChanged(MediaMetadata m){refreshMedia();}
@@ -254,7 +246,7 @@ public final class StandbyDream extends DreamService {
       return true;
     }
     private void mediaAvailable(boolean available){
-      available=available&&!mediaDismissed;if(availability!=null)availability.accept(available);
+      if(availability!=null)availability.accept(available);
       if(!available){setControlsVisible(false);mediaHit.setVisibility(View.GONE);return;}
       boolean first=mediaHit.getVisibility()!=View.VISIBLE;
       mediaHit.setVisibility(View.VISIBLE);
@@ -263,7 +255,7 @@ public final class StandbyDream extends DreamService {
     }
     private void armMediaHide(){handler.removeCallbacks(hideMediaControls);if(controlsVisible)handler.postDelayed(hideMediaControls,5000L);}
     private void setControlsVisible(boolean show){
-      show=show&&running&&!mediaDismissed&&media!=null&&!mediaTitle.isEmpty();handler.removeCallbacks(hideMediaControls);
+      show=show&&running&&media!=null&&!mediaTitle.isEmpty();handler.removeCallbacks(hideMediaControls);
       if(controlsVisible==show){if(show)armMediaHide();return;}controlsVisible=show;if(show)armMediaHide();
       for(MediaAction button:actions){button.setVisibility(show?View.VISIBLE:View.GONE);button.setFocusable(show);button.setFocusableInTouchMode(show);}
       mediaHit.setNextFocusDownId(show?actions[1].getId():mediaHit.getId());
@@ -272,7 +264,7 @@ public final class StandbyDream extends DreamService {
       requestLayout();
     }
     private void mediaCommand(int kind){
-      if(!controlsVisible||media==null)return;armMediaHide();if(kind==4){mediaDismissed=true;clearMedia();return;}
+      if(!controlsVisible||media==null)return;armMediaHide();
       MediaController current=media;
       if(kind==3){
         Runnable launch=()->{
@@ -293,7 +285,7 @@ public final class StandbyDream extends DreamService {
       }catch(RuntimeException ignored){}
     }
     void start(){
-      if(running)return;mediaDismissed=false;running=true;standbyStarted=SystemClock.elapsedRealtime();start=standbyStarted;backgroundBlack=false;fadingBlack=false;blackFadeStarted=0;handler.removeCallbacks(blacken);blackAfterMs=android.provider.Settings.System.getInt(app.getContentResolver(),android.provider.Settings.System.SCREEN_OFF_TIMEOUT,360000)==60000 && android.provider.Settings.Secure.getInt(app.getContentResolver(),"sleep_timeout",900000)==180000 ? 60000L : BLACK_AFTER_MS;handler.postDelayed(blacken,blackAfterMs);aerialStart=Math.max(0,homeStateInt(15,"photo"))%3;
+      if(running)return;running=true;standbyStarted=SystemClock.elapsedRealtime();start=standbyStarted;backgroundBlack=false;fadingBlack=false;blackFadeStarted=0;handler.removeCallbacks(blacken);blackAfterMs=android.provider.Settings.System.getInt(app.getContentResolver(),android.provider.Settings.System.SCREEN_OFF_TIMEOUT,360000)==60000 && android.provider.Settings.Secure.getInt(app.getContentResolver(),"sleep_timeout",900000)==180000 ? 60000L : BLACK_AFTER_MS;handler.postDelayed(blacken,blackAfterMs);aerialStart=Math.max(0,homeStateInt(15,"photo"))%3;
       currentMinute=-1;resolveWallpaper();refreshClock();selectMedia();handler.removeCallbacks(tick);handler.postDelayed(tick,1000);
     }
     private void beginBlack(){
@@ -329,7 +321,7 @@ public final class StandbyDream extends DreamService {
     }
     void release(){
       // RenderThread can still own the previous frame. Drop references rather than recycling displayed bitmaps.
-      photo=null;glass=null;mediaArt=null;album.setSpinning(false);album.setArtwork(null);loadedKey="";requestedKey="";selectedMode="";
+      photo=null;glass=null;album.setSpinning(false);album.clearArtwork();loadedKey="";requestedKey="";selectedMode="";
     }
 
     /** Reads our launcher's own retained state for the current Aerial or Mac variant, if still available. */
@@ -466,12 +458,12 @@ public final class StandbyDream extends DreamService {
     private void setMedia(MediaController next){
       if(media!=null&&next!=null&&media.getSessionToken().equals(next.getSessionToken()))return;
       if(media!=null)try{media.unregisterCallback(mediaCallbacks);}catch(Exception ignored){}
-      media=next;mediaIdentity="";mediaArt=null;
+      media=next;
       if(media!=null&&running)try{media.registerCallback(mediaCallbacks,handler);}catch(Exception ignored){}
     }
-    private void clearMedia(){mediaTitle="";mediaArtist="";mediaState="";mediaIdentity="";mediaArt=null;album.setArtwork(null);album.setSpinning(false);album.setVisibility(View.GONE);albumRim.setVisibility(View.GONE);mediaAvailable(false);requestLayout();invalidate();}
+    private void clearMedia(){mediaTitle="";mediaArtist="";mediaState="";album.clearArtwork();album.setSpinning(false);album.setVisibility(View.GONE);albumRim.setVisibility(View.GONE);mediaAvailable(false);requestLayout();invalidate();}
     private static String str(CharSequence c){return c==null?"":c.toString();}
-    private void refreshMedia(){if(mediaDismissed)return;
+    private void refreshMedia(){
       if(!running||media==null){clearMedia();return;}
       MediaMetadata m=media.getMetadata();PlaybackState p=media.getPlaybackState();
       if(m==null||p==null){clearMedia();return;}
@@ -485,16 +477,11 @@ public final class StandbyDream extends DreamService {
       if(artist.isEmpty())artist=str(m.getText(MediaMetadata.METADATA_KEY_ALBUM));
       if(artist.isEmpty())try{artist=app.getPackageManager().getApplicationLabel(app.getPackageManager().getApplicationInfo(media.getPackageName(),0)).toString();}catch(Exception ignored){}
       String identity=media.getPackageName()+":"+str(m.getText(MediaMetadata.METADATA_KEY_MEDIA_ID))+":"+title+":"+artist;
-      if(!identity.equals(mediaIdentity)||mediaArt==null){
-        mediaIdentity=identity;Bitmap raw=m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-        if(raw==null)raw=m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-        if(raw==null)raw=m.getBitmap(MediaMetadata.METADATA_KEY_ART);
-        mediaArt=null;if(raw!=null&&!raw.isRecycled())try{
-          float scale=Math.min(1f,200f/Math.max(raw.getWidth(),raw.getHeight()));
-          mediaArt=Bitmap.createScaledBitmap(raw,Math.max(1,Math.round(raw.getWidth()*scale)),Math.max(1,Math.round(raw.getHeight()*scale)),true);
-        }catch(Exception|OutOfMemoryError ignored){}
-      }
-      mediaTitle=title;mediaArtist=artist;mediaState=state==PlaybackState.STATE_PAUSED?"PAUSED":state==PlaybackState.STATE_BUFFERING?"BUFFERING":"NOW PLAYING";album.setArtwork(mediaArt);album.setVisibility(View.VISIBLE);albumRim.setVisibility(View.VISIBLE);album.setSpinning(state==PlaybackState.STATE_PLAYING&&running);actions[1].setPlaying(state==PlaybackState.STATE_PLAYING);long supported=p.getActions();actions[0].setAlpha((supported&PlaybackState.ACTION_SKIP_TO_PREVIOUS)!=0?1f:.55f);actions[2].setAlpha((supported&PlaybackState.ACTION_SKIP_TO_NEXT)!=0?1f:.55f);mediaAvailable(true);requestLayout();invalidate();
+      Bitmap raw=m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+      if(raw==null)raw=m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+      if(raw==null)raw=m.getBitmap(MediaMetadata.METADATA_KEY_ART);
+      album.setArtwork(identity,raw);
+      mediaTitle=title;mediaArtist=artist;mediaState=state==PlaybackState.STATE_PAUSED?"PAUSED":state==PlaybackState.STATE_BUFFERING?"BUFFERING":"NOW PLAYING";album.setVisibility(View.VISIBLE);albumRim.setVisibility(View.VISIBLE);album.setSpinning(state==PlaybackState.STATE_PLAYING&&running);actions[1].setPlaying(state==PlaybackState.STATE_PLAYING);long supported=p.getActions();actions[0].setAlpha((supported&PlaybackState.ACTION_SKIP_TO_PREVIOUS)!=0?1f:.55f);actions[2].setAlpha((supported&PlaybackState.ACTION_SKIP_TO_NEXT)!=0?1f:.55f);mediaAvailable(true);requestLayout();invalidate();
     }
 
     private void refreshClock(){
@@ -552,7 +539,8 @@ public final class StandbyDream extends DreamService {
       albumRim.layout(album.getLeft(),album.getTop(),album.getRight(),album.getBottom());
       int hitLeft=Math.round(mediaX-h*.008f),hitTop=Math.round(mediaY-h*.008f),hitWidth=Math.round(group+h*.016f),hitHeight=Math.round(side+h*.016f);
       mediaHit.measure(View.MeasureSpec.makeMeasureSpec(hitWidth,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(hitHeight,View.MeasureSpec.EXACTLY));mediaHit.layout(hitLeft,hitTop,hitLeft+hitWidth,hitTop+hitHeight);
-      int gap=Math.round(h*.011f),diameter=actions[0].getMeasuredWidth(),total=diameter*4+actions[3].getMeasuredWidth()+gap*4;
+      int gap=Math.round(h*.011f),diameter=actions[0].getMeasuredWidth(),total=gap*(actions.length-1);
+      for(MediaAction action:actions)total+=action.getMeasuredWidth();
       int bx=Math.round((w-total)/2f+dx),by=Math.min(h-diameter-Math.round(h*.025f),Math.round(mediaY+side+h*.012f));
       for(MediaAction action:actions){int bw=action.getMeasuredWidth();action.layout(bx,by,bx+bw,by+diameter);bx+=bw+gap;}
     }
