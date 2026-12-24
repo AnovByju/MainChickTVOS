@@ -1,5 +1,8 @@
 from pathlib import Path
-import struct,zipfile,re,shutil
+import struct,zipfile,re,shutil,os
+package_name=os.environ.get('MAINCHICKTVOS_PACKAGE_NAME','com.ansub.tvnext')
+assert package_name in ('com.ansub.tvtest','com.ansub.tvnext'), 'Unsupported package name'
+package_path=package_name.replace('.','/')
 root=Path(__file__).resolve().parent
 base=root/'MainChickTVOS-base-1.5.7.apk'
 original=root/'smali-original'
@@ -78,7 +81,7 @@ from volume_patch import patch_home_button, patch_accessibility_xml
 patch_home_button(patched/'com/ansub/tvhome/HomeButton.smali')
 patch_home_redirect(patched/'com/ansub/tvhome/HomeButton.smali')
 for f in patched.rglob('*.smali'):
-    t=f.read_text(encoding='utf-8'); n=t.replace('com/ansub/tvhome','com/ansub/tvtest').replace('com.ansub.tvhome','com.ansub.tvtest')
+    t=f.read_text(encoding='utf-8'); n=t.replace('com/ansub/tvhome',package_path).replace('com.ansub.tvhome',package_name)
     if n!=t:f.write_text(n,encoding='utf-8')
 print('Patched showControlCenter()V and renamed test-only class namespace.')
 def manifest_test(data):
@@ -99,7 +102,7 @@ def manifest_test(data):
         n=struct.unpack_from('<H',b,p)[0];p+=2
         if n&0x8000:n=((n&0x7fff)<<16)|struct.unpack_from('<H',b,p)[0];p+=2
         return n,p
-    changes={'com.ansub.tvhome':'com.ansub.tvtest'} if 'official' in __import__('sys').argv else {'com.ansub.tvhome':'com.ansub.tvtest','Home':'Test','android.intent.category.HOME':'android.intent.category.TEST'}
+    changes={'com.ansub.tvhome':package_name} if 'official' in __import__('sys').argv else {'com.ansub.tvhome':package_name,'Home':'Test','android.intent.category.HOME':'android.intent.category.TEST'}
     count={}
     for i in range(cnt):
         p=off+strings+struct.unpack_from('<I',b,off+header+4*i)[0]

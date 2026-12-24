@@ -20,7 +20,15 @@ import java.util.*;
 
 public final class GlassControlCenter {
   private final Activity host;
-  private final boolean advanced;
+  private final boolean advanced, editing;
+  private final Set<String> hidden;
+  private static final String CONTROL_PREFS="control_center_layout";
+  private static final String HIDDEN_KEY="hidden_controls_v1";
+  private static final String LARGE_KEY="large_control_v1";
+  private static final String DEFAULT_LARGE="bigDisplay";
+  private static final String[] LARGE_TYPES={"bigDisplay","wifi","bluetooth","standby","timer","clean","audio","input","wallpaper","apps","settings"};
+  private String largeType=DEFAULT_LARGE;
+  private ValueAnimator editBounce;
   private final Dialog dialog;
   private final FrameLayout surface, container;private final View dimLayer;
   private final AudioManager audio;
@@ -38,7 +46,8 @@ public final class GlassControlCenter {
   private static final java.util.WeakHashMap<Activity,Boolean> PENDING=new java.util.WeakHashMap<>();
   private static final int WHITE=Color.rgb(250,250,250), BLUE=Color.rgb(10,132,255);
   public static void show(Activity host) {show(host,false);}
-  private static void show(Activity host,boolean advanced) { 
+  private static void show(Activity host,boolean advanced) {show(host,advanced,false);}
+  private static void show(Activity host,boolean advanced,boolean editing) {
     if(host==null||host.isFinishing())return;
     GlassControlCenter active=ACTIVE.get(host); if(active!=null&&!active.disposed){if(!active.closing)active.close(null);return;}
     if(PENDING.containsKey(host))return;PENDING.put(host,true);
@@ -46,12 +55,12 @@ public final class GlassControlCenter {
     // blurred launcher wallpaper, which is kept current by HomeGlass.
     Bitmap source=HomeGlass.volumeBackdrop(),cached=null;
     if(source!=null&&!source.isRecycled())try{cached=source.copy(Bitmap.Config.ARGB_8888,false);}catch(RuntimeException|OutOfMemoryError ignored){}
-    present(host,cached,advanced);
+    present(host,cached,advanced,editing);
   }
-  private static void present(Activity host,Bitmap bitmap,boolean advanced){
+  private static void present(Activity host,Bitmap bitmap,boolean advanced,boolean editing){
     PENDING.remove(host);
     if(host.isFinishing()||host.isDestroyed()||!host.hasWindowFocus()){if(bitmap!=null&&!bitmap.isRecycled())bitmap.recycle();return;}
-    try { GlassControlCenter controller=new GlassControlCenter(host,bitmap,advanced);ACTIVE.put(host,controller);controller.open(); } catch(RuntimeException ex) { ACTIVE.remove(host);
+    try { GlassControlCenter controller=new GlassControlCenter(host,bitmap,advanced,editing);ACTIVE.put(host,controller);controller.open(); } catch(RuntimeException ex) { ACTIVE.remove(host);
       android.util.Log.e("AnsubGlass","Control Center",ex);
       Toast.makeText(host,"Control Center could not open",Toast.LENGTH_SHORT).show();
     }
@@ -72,8 +81,25 @@ public final class GlassControlCenter {
       Method m=host.getClass().getDeclaredMethod("addIcon",String.class,String.class,android.graphics.drawable.Drawable.class,int.class);m.setAccessible(true);
       ImageView icon=(ImageView)m.invoke(host,"control-center","Control Center",new ControlGlyph(),lp.leftMargin);
       View button=(View)icon.getParent();button.setContentDescription("Control Center");button.setId(View.generateViewId());button.setOnClickListener(v->show(host));
+      button.setLongClickable(true);
+      button.setOnLongClickListener(v->{show(host,false,true);return true;});
+      button.setContentDescription("Control Center. Hold OK to edit");
+      button.setOnKeyListener(new View.OnKeyListener(){
+        long down=-1;int pressedKey=-1;
+        @Override public boolean onKey(View v,int key,KeyEvent e){
+          if(key!=KeyEvent.KEYCODE_DPAD_CENTER&&key!=KeyEvent.KEYCODE_ENTER&&key!=KeyEvent.KEYCODE_NUMPAD_ENTER&&key!=KeyEvent.KEYCODE_BUTTON_A&&key!=KeyEvent.KEYCODE_BUTTON_SELECT)return false;
+          if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0){down=e.getDownTime();pressedKey=key;v.setPressed(true);}
+          else if(e.getAction()==KeyEvent.ACTION_UP){
+            boolean same=down==e.getDownTime()&&pressedKey==key&&!e.isCanceled();
+            boolean held=same&&e.getEventTime()-down>=ViewConfiguration.getLongPressTimeout();
+            down=-1;pressedKey=-1;v.setPressed(false);
+            if(same){if(held)v.performLongClick();else v.performClick();}
+          }
+          return true;
+        }
+      });
       
-      if(Build.VERSION.SDK_INT>=26)button.setTooltipText("Control Center");
+      if(Build.VERSION.SDK_INT>=26)button.setTooltipText("Hold OK to edit Control Center");
     }catch(Exception e){android.util.Log.e("AnsubGlass","Control Center icon",e);}
   }
   private static final class ControlGlyph extends android.graphics.drawable.Drawable{
@@ -82,8 +108,12 @@ public final class GlassControlCenter {
     public void setAlpha(int a){p.setAlpha(a);}public void setColorFilter(ColorFilter c){p.setColorFilter(c);}public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
     public int getIntrinsicWidth(){return 48;}public int getIntrinsicHeight(){return 48;}
   }
-  private GlassControlCenter(Activity activity,Bitmap bitmap,boolean advanced) {
-    host=activity; this.advanced=advanced; audio=(AudioManager)host.getSystemService(Context.AUDIO_SERVICE);
+  private GlassControlCenter(Activity activity,Bitmap bitmap,boolean advanced,boolean editing) {
+    host=activity; this.advanced=advanced;this.editing=editing;
+    hidden=new HashSet<>(host.getSharedPreferences(CONTROL_PREFS,Context.MODE_PRIVATE).getStringSet(HIDDEN_KEY,Collections.emptySet()));
+    largeType=host.getSharedPreferences(CONTROL_PREFS,Context.MODE_PRIVATE).getString(LARGE_KEY,DEFAULT_LARGE);
+    if(!Arrays.asList(LARGE_TYPES).contains(largeType))largeType=DEFAULT_LARGE;
+    audio=(AudioManager)host.getSystemService(Context.AUDIO_SERVICE);
     View decor=host.getWindow().getDecorView();
     sw=Math.max(1,decor.getWidth());sh=Math.max(1,decor.getHeight());
     s=Math.min(sw/1920f,sh/1080f);
@@ -99,11 +129,11 @@ public final class GlassControlCenter {
     dialog.setOnKeyListener((d,key,event)->{
       if(key==KeyEvent.KEYCODE_BACK){if(event.getAction()==KeyEvent.ACTION_UP)close(null);return true;}
       // Dispatch focused slider arrows before Android performs focus search.
-      if(brightness!=null&&dialog.getCurrentFocus()==brightness&&brightnessArrow(key,event))return true;
+      if(!editing&&brightness!=null&&dialog.getCurrentFocus()==brightness&&brightnessArrow(key,event))return true;
       return closing;
     });
-    FrameLayout.LayoutParams surfaceParams=new FrameLayout.LayoutParams(sw-surfaceLeft,Math.min(sh,px(1010)));surfaceParams.leftMargin=surfaceLeft;container.addView(surface,surfaceParams); dialog.setContentView(container);
-    dialog.setOnDismissListener(d->{disposed=true;stopBrightnessObserver();ACTIVE.remove(host);if(motion!=null)motion.cancel();if(blurred!=null&&!blurred.isRecycled())blurred.recycle();View icon=host.getWindow().getDecorView().findViewWithTag("control-center");if(icon!=null)icon.postDelayed(()->{if(host.hasWindowFocus()&&ACTIVE.get(host)==null)icon.requestFocus();},80);});
+    FrameLayout.LayoutParams surfaceParams=new FrameLayout.LayoutParams(sw-surfaceLeft,Math.min(sh,px(1080)));surfaceParams.leftMargin=surfaceLeft;container.addView(surface,surfaceParams); dialog.setContentView(container);
+    dialog.setOnDismissListener(d->{disposed=true;stopEditBounce();stopBrightnessObserver();ACTIVE.remove(host);if(motion!=null)motion.cancel();if(blurred!=null&&!blurred.isRecycled())blurred.recycle();View icon=host.getWindow().getDecorView().findViewWithTag("control-center");if(icon!=null)icon.postDelayed(()->{if(host.hasWindowFocus()&&ACTIVE.get(host)==null)icon.requestFocus();},80);});
   }
   private static Bitmap snapshot(View decor,int w,int h) {
     try {
@@ -132,10 +162,10 @@ public final class GlassControlCenter {
     quickSelectionShortcut(tile,wifi?"Wi-Fi":"Bluetooth",()->NetworkSelection.show(host,wifi,nativeAction,tile),nativeAction);
   }
   private void displaySelectionShortcut(Tile tile){
-    quickSelectionShortcut(tile,"Display",()->NetworkSelection.showDisplay(host,this::pictureMode,tile),this::picture);
+    quickSelectionShortcut(tile,"Picture Mode",this::pictureMode,this::picture);
   }
   private void quickSelectionShortcut(Tile tile,String title,Runnable quickAction,Runnable nativeAction){
-    tile.sub="Hold OK for settings";tile.invalidate();
+    tile.invalidate();
     tile.setLongClickable(true);
     tile.setContentDescription(title+". Press OK for quick selection; hold OK for system settings");
     if(Build.VERSION.SDK_INT>=26)tile.setTooltipText("Hold OK for settings");
@@ -286,9 +316,9 @@ public final class GlassControlCenter {
   private void afterClose(Runnable action){close(()->new Handler(Looper.getMainLooper()).postDelayed(action,150));}
   private void more(){afterClose(()->show(host,true));}
   private void launcherSettingsShortcut(Tile tile){
-    tile.setLongClickable(true);tile.setContentDescription("Settings. Press OK for TV settings; hold OK for launcher settings");
+    quickSelectionShortcut(tile,"Standby",()->afterClose(()->StandbyDream.preview(host)),()->afterClose(()->ClockStylePicker.show(host)));
+    tile.setContentDescription("Standby. Press OK to preview; hold OK for launcher settings");
     if(Build.VERSION.SDK_INT>=26)tile.setTooltipText("Hold OK for launcher settings");
-    tile.setOnLongClickListener(v->{afterClose(()->ClockStylePicker.show(host));return true;});
   }
   private void powerOptions(){
     new PopupMotion.Builder(host).setTitle("Power options").setItems(new String[]{"Sleep timer / Auto power off","Start screen saver"},(d,idx)->{if(idx==0)openSetting("android.settings.TIMER_SETTINGS");else openSetting("com.google.android.pano.action.SLEEP");}).setNegativeButton("Cancel",null).show();
@@ -332,11 +362,11 @@ public final class GlassControlCenter {
   private void openPrimary(){
     // Keep the top-right close target clear; the panel begins just below it.
     int x=sw-px(690),top=px(164),gap=px(16),cw=px(302),row=px(128),right=x+cw+gap;
-    Tile power=tile(x,top,cw,2*row+gap,"bigDisplay","Display","Hold OK for settings",this::picture);displaySelectionShortcut(power);
+    Tile power=tile(x,top,cw,2*row+gap,"bigDisplay","Picture Mode","Picture settings",this::picture);displaySelectionShortcut(power);
     network=tile(right,top,cw,row,"wifi","Wi-Fi",wifi(),()->openSetting(Settings.ACTION_WIFI_SETTINGS));networkSelectionShortcut(network,true);
     Tile focus=tile(right,top+row+gap,cw,row,"bluetooth","Bluetooth","Pair devices",()->openSetting("android.bluetooth.devicepicker.action.LAUNCH"));networkSelectionShortcut(focus,false);
     int y3=top+2*(row+gap);
-    Tile audioTile=tile(x,y3,cw,row,"standby","Standby","Ambient clock",()->afterClose(()->StandbyDream.preview(host)));audioTile.setContentDescription("Standby. Press OK to preview");
+    Tile audioTile=tile(x,y3,cw,row,"standby","Standby","Hold OK to edit",()->afterClose(()->StandbyDream.preview(host)));launcherSettingsShortcut(audioTile);
     Tile timer=tile(right,y3,cw,row,"timer","Sleep Timer","TV settings",()->openSetting("android.settings.TIMER_SETTINGS"));
     int y4=y3+row+gap,diam=px(140),span=(2*cw+gap-diam)/3;
     Tile game=tile(x,y4,diam,diam,"clean","","",null);game.setContentDescription("Clean memory");game.setFocusable(true);game.setOnClickListener(v->startMemoryClean(game));if(Build.VERSION.SDK_INT>=26)game.setTooltipText("Clean memory");
@@ -346,12 +376,116 @@ public final class GlassControlCenter {
     Tile extras=brightnessTile(x,y4+diam+gap,2*cw+gap,px(118));
     int bottom=y4+diam+gap+px(118)+gap;
     Tile apps=tile(x,bottom,cw,px(92),"apps","Apps","Add to Home",()->afterClose(()->{try{Method m=host.getClass().getDeclaredMethod("showAddMenu",int.class);m.setAccessible(true);m.invoke(host,-1);}catch(Exception ex){Toast.makeText(host,"App picker unavailable",Toast.LENGTH_SHORT).show();}}));
-    Tile tv=tile(right,bottom,cw,px(92),"settings","Settings","Hold OK to edit",()->openSetting(Settings.ACTION_SETTINGS));launcherSettingsShortcut(tv);
+    Tile tv=tile(right,bottom,cw,px(92),"settings","Settings","TV settings",()->openSetting(Settings.ACTION_SETTINGS));
     for(Tile t:items)t.setId(View.generateViewId());
     link(power,0,audioTile,network,0);link(network,0,focus,0,power);link(focus,network,timer,0,power);link(audioTile,power,game,timer,0);link(timer,focus,guard,0,audioTile);
     link(game,audioTile,extras,access,0);link(access,audioTile,extras,guard,game);link(guard,timer,extras,search,access);link(search,timer,extras,0,guard);link(extras,access,apps,0,0);link(apps,extras,0,tv,0);link(tv,extras,0,0,apps);
     extras.setNextFocusLeftId(extras.getId());extras.setNextFocusRightId(extras.getId());
-    finishOpen(network);
+    if(editing){swapLargePosition(DEFAULT_LARGE,largeType);prepareEditor();finishOpen(network);}
+    else if(!hidden.isEmpty()){finishOpen(compactPrimary());}
+    else {if(!DEFAULT_LARGE.equals(largeType)){swapLargePosition(DEFAULT_LARGE,largeType);clearFocusLinks();}finishOpen(network);}
+  }
+  private String controlLabel(Tile t){
+    switch(t.type){case "clean":return "Clean memory";case "audio":return "Audio settings";case "input":return "TV inputs";case "wallpaper":return "Wallpaper";default:return t.title;}
+  }
+  private Tile findControl(String type){for(Tile t:items)if(t.type.equals(type))return t;return null;}
+  private void clearFocusLinks(){for(Tile t:items){t.setNextFocusUpId(View.NO_ID);t.setNextFocusDownId(View.NO_ID);t.setNextFocusLeftId(View.NO_ID);t.setNextFocusRightId(View.NO_ID);}if(brightness!=null&&!editing){brightness.setNextFocusLeftId(brightness.getId());brightness.setNextFocusRightId(brightness.getId());}}
+  private void swapLargePosition(String old,String next){
+    if(old.equals(next))return;
+    Tile a=findControl(old),b=findControl(next);if(a==null||b==null)return;
+    FrameLayout.LayoutParams ap=(FrameLayout.LayoutParams)a.getLayoutParams(),bp=(FrameLayout.LayoutParams)b.getLayoutParams();
+    int ax=a.gx,ay=a.gy,aw=ap.width,ah=ap.height,bx=b.gx,by=b.gy,bw=bp.width,bh=bp.height;
+    moveTile(a,bx,by,bw,bh);moveTile(b,ax,ay,aw,ah);
+  }
+  private void chooseLargeWidget(){
+    ArrayList<Tile> choices=new ArrayList<>();ArrayList<String> labels=new ArrayList<>();
+    for(String key:LARGE_TYPES){Tile t=findControl(key);if(t!=null){choices.add(t);labels.add(controlLabel(t)+(key.equals(largeType)?"  (current)":""));}}
+    new PopupMotion.Builder(host).setTitle("Choose large widget").setItems(labels.toArray(new String[0]),(d,i)->{
+      String next=choices.get(i).type;swapLargePosition(largeType,next);largeType=next;hidden.remove(next);
+      for(Tile t:items)updateEditorTile(t);Tile selected=findControl(next);if(selected!=null)selected.requestFocus();
+    }).setNegativeButton("Cancel",null).show();
+  }
+  private void startEditBounce(){
+    if(!editing||disposed||closing||editBounce!=null||(Build.VERSION.SDK_INT>=26&&!ValueAnimator.areAnimatorsEnabled()))return;
+    editBounce=ValueAnimator.ofFloat(0,1);editBounce.setDuration(1100);editBounce.setRepeatCount(ValueAnimator.INFINITE);editBounce.setInterpolator(new LinearInterpolator());
+    editBounce.addUpdateListener(a->{float phase=(float)a.getAnimatedValue();for(int i=0;i<items.size();i++){
+      Tile t=items.get(i);double wave=Math.sin(Math.PI*((phase+i*.13)%1));t.setTranslationY((float)(-px(4)*wave*wave));
+    }});editBounce.start();
+  }
+  private void stopEditBounce(){if(editBounce!=null){editBounce.removeAllUpdateListeners();editBounce.cancel();editBounce=null;}for(Tile t:items)t.setTranslationY(0);}
+  private void updateEditorTile(Tile t){
+    boolean off=hidden.contains(t.type);
+    t.setAlpha(off?.46f:1f);
+    t.setContentDescription(controlLabel(t)+(off?". Hidden. Press OK to add.":". Visible. Press OK to remove."));
+    t.invalidate();
+  }
+  private void prepareEditor(){
+    int x=sw-px(690);
+    TextView heading=new TextView(host);
+    heading.setText("Edit Control Center");heading.setTextColor(WHITE);heading.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(31));
+    heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+    heading.setGravity(Gravity.CENTER_VERTICAL);
+    place(heading,x,px(96),px(514),px(38));
+    TextView hint=new TextView(host);hint.setText("Select a control to remove or add it");hint.setTextColor(0xffdedede);
+    hint.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(19));hint.setGravity(Gravity.CENTER_VERTICAL);
+    place(hint,x,px(135),px(622),px(27));
+    for(Tile t:items){
+      t.setOnKeyListener(null);t.setOnLongClickListener(null);t.setLongClickable(false);
+      t.setOnClickListener(v->{
+        if(hidden.contains(t.type))hidden.remove(t.type);
+        else if(hidden.size()<items.size()-1)hidden.add(t.type);
+        else{Toast.makeText(host,"Keep at least one control",Toast.LENGTH_SHORT).show();return;}
+        updateEditorTile(t);
+      });
+      updateEditorTile(t);
+    }
+    View reset=editorButton("Reset",()->{swapLargePosition(largeType,DEFAULT_LARGE);largeType=DEFAULT_LARGE;hidden.clear();for(Tile t:items)updateEditorTile(t);});
+    View replace=editorButton("Large widget",this::chooseLargeWidget);
+    View done=editorButton("Done",()->{host.getSharedPreferences(CONTROL_PREFS,Context.MODE_PRIVATE).edit().putStringSet(HIDDEN_KEY,new HashSet<>(hidden)).putString(LARGE_KEY,largeType).apply();afterClose(()->show(host));});
+    place(reset,x,px(998),px(178),px(60));place(replace,x+px(190),px(998),px(240),px(60));place(done,x+px(442),px(998),px(178),px(60));
+    for(Tile t:items){t.setNextFocusUpId(View.NO_ID);t.setNextFocusDownId(View.NO_ID);t.setNextFocusLeftId(View.NO_ID);t.setNextFocusRightId(View.NO_ID);}
+  }
+  private View editorButton(String label,Runnable action){
+    TextView t=new TextView(host);t.setText(label);t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(26));
+    t.setTextColor(WHITE);t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));t.setGravity(Gravity.CENTER);
+    t.setId(View.generateViewId());t.setFocusable(true);t.setFocusableInTouchMode(true);t.setClickable(true);
+    t.setOnClickListener(v->action.run());
+    t.setOnFocusChangeListener((v,f)->styleEditorButton(t,f));styleEditorButton(t,false);
+    return t;
+  }
+  private void styleEditorButton(TextView t,boolean focused){
+    android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setCornerRadius(px(30));
+    d.setColor(focused?0xb24d5963:0x80313539);if(focused)d.setStroke(px(3),WHITE);t.setBackground(d);V4Edge.apply(t,30);
+  }
+  private void moveTile(Tile t,int x,int y,int w,int h){
+    t.gx=x;t.gy=y;t.normalCache=null;t.focusCache=null;t.cachedVeil=-1;
+    FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)t.getLayoutParams();p.leftMargin=x-surfaceLeft;p.topMargin=y;p.width=w;p.height=h;t.setLayoutParams(p);
+  }
+  private Tile compactPrimary(){
+    int x=sw-px(690),y=px(164),gap=px(16),cw=px(302),row=px(128),right=x+cw+gap,width=2*cw+gap;
+    ArrayList<Tile> regular=new ArrayList<>(),circles=new ArrayList<>(),bottom=new ArrayList<>();
+    Tile display=null,bright=null,first=null;
+    for(Tile t:items){
+      t.setNextFocusUpId(View.NO_ID);t.setNextFocusDownId(View.NO_ID);t.setNextFocusLeftId(View.NO_ID);t.setNextFocusRightId(View.NO_ID);
+      if(hidden.contains(t.type)){t.setVisibility(View.GONE);t.setFocusable(false);continue;}
+      if(first==null||t.type.equals("wifi"))first=t;
+      if(t.type.equals(largeType)){display=t;continue;}
+      String group=t.type.equals(DEFAULT_LARGE)&&!DEFAULT_LARGE.equals(largeType)?largeType:t.type;
+      switch(group){case "brightness":bright=t;break;
+        case "clean":case "audio":case "input":case "wallpaper":circles.add(t);break;
+        case "apps":case "settings":bottom.add(t);break;default:regular.add(t);break;}
+    }
+    if(display!=null){
+      if(regular.size()>=2){moveTile(display,x,y,cw,2*row+gap);moveTile(regular.remove(0),right,y,cw,row);moveTile(regular.remove(0),right,y+row+gap,cw,row);y+=2*(row+gap);}
+      else {moveTile(display,x,y,cw,2*row+gap);if(!regular.isEmpty())moveTile(regular.remove(0),right,y,cw,row);y+=2*(row+gap);}
+    }
+    for(int i=0;i<regular.size();i+=2){moveTile(regular.get(i),x,y,cw,row);if(i+1<regular.size())moveTile(regular.get(i+1),right,y,cw,row);y+=row+gap;}
+    if(!circles.isEmpty()){int diam=px(140),span=circles.size()==1?0:(width-diam)/(circles.size()-1);
+      int start=circles.size()==1?x+(width-diam)/2:x;for(int i=0;i<circles.size();i++)moveTile(circles.get(i),start+i*span,y,diam,diam);y+=diam+gap;}
+    if(bright!=null){moveTile(bright,x,y,width,px(118));y+=px(118)+gap;bright.setNextFocusLeftId(bright.getId());bright.setNextFocusRightId(bright.getId());}
+    for(int i=0;i<bottom.size();i++)moveTile(bottom.get(i),x+i*(cw+gap),y,cw,px(92));
+    if(first==null){hidden.clear();for(Tile t:items){t.setVisibility(View.VISIBLE);t.setFocusable(true);}return network;}
+    return first;
   }
   private void open(){if(!advanced){openPrimary();return;}
     int x=sw-px(690),y=px(80);
@@ -368,12 +502,12 @@ public final class GlassControlCenter {
     int y3=top+2*(row+gap);
     Tile input=tile(x,y3,cw,row,"input","Inputs","HDMI / TV",()->openSetting("com.google.android.intent.action.CONNECT_INPUT"));
     Tile cast=tile(right,y3,row,row,"cast","","",()->openSetting(Settings.ACTION_CAST_SETTINGS));cast.setContentDescription("Screen mirroring"); 
-    Tile settings=tile(right+cw-row,y3,row,row,"settings","","",()->openSetting(Settings.ACTION_SETTINGS));launcherSettingsShortcut(settings);
+    Tile settings=tile(right+cw-row,y3,row,row,"settings","","",()->openSetting(Settings.ACTION_SETTINGS));
     int y4=y3+row+gap;
     Tile mem=tile(x,y4,cw,row,"memory","Memory",mem(),null);mem.setOnClickListener(v->memory(mem));mem.setFocusable(true);
     Tile sound=tile(right,y4,cw,row,"sound","Sound","Settings",()->openSetting(Settings.ACTION_SOUND_SETTINGS));
     int y5=y4+row+gap;
-    Tile disp=tile(x,y5,2*cw+gap,px(104),"display","Display","Hold OK for settings",this::picture);displaySelectionShortcut(disp);
+    Tile disp=tile(x,y5,2*cw+gap,px(104),"display","Picture Mode","Picture and brightness settings",this::picture);displaySelectionShortcut(disp);
     brightnessTile(x,y5+px(116),2*cw+gap,px(118));
     for(Tile t:items)t.setId(View.generateViewId());
     link(network,0,bt,prev,0);link(bt,network,input,play,0);link(input,bt,mem,cast,0);link(mem,input,disp,sound,0);
@@ -383,15 +517,36 @@ public final class GlassControlCenter {
     finishOpen(network);
   }
   private void finishOpen(Tile first){
+    if(!editing&&!advanced){
+      int bottom=0;
+      for(Tile t:items)if(t.getVisibility()==View.VISIBLE){FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)t.getLayoutParams();bottom=Math.max(bottom,lp.topMargin+lp.height);}
+      TextView hint=new TextView(host);hint.setText("Hold Control Center logo to edit");hint.setTextColor(0xffdedede);
+      hint.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,px(18));hint.setGravity(Gravity.CENTER);hint.setSingleLine(true);
+      place(hint,sw-px(690),Math.min(bottom+px(8),sh-px(33)),px(622),px(30));
+    }
     Window w=dialog.getWindow();w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
     w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     surface.setPivotX(sw-px(116)-surfaceLeft);surface.setPivotY(px(112));
     presentMotion();
     dialog.show();UiSound.attach(dialog);startBrightnessObserver(); w.setLayout(sw,sh); w.setGravity(Gravity.TOP|Gravity.LEFT);
     View closeButton=new View(host){final Paint p=new Paint(3);@Override protected void onDraw(Canvas c){if(isFocused()){p.setColor(0xeaffffff);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(px(3));c.drawCircle(getWidth()/2f,getHeight()/2f,Math.min(getWidth(),getHeight())/2f-px(2),p);}}};
-    FrameLayout.LayoutParams cb=new FrameLayout.LayoutParams(px(78),px(78));cb.leftMargin=sw-px(155);cb.topMargin=px(73);container.addView(closeButton,cb);closeButton.setId(View.generateViewId());closeButton.setFocusable(true);closeButton.setFocusableInTouchMode(true);closeButton.setClickable(true);closeButton.setContentDescription("Close Control Center");closeButton.setOnClickListener(v->close(null));closeButton.setOnFocusChangeListener((v,f)->v.invalidate());closeButton.setNextFocusDownId(first.getId());first.setNextFocusUpId(closeButton.getId());
+    FrameLayout.LayoutParams cb=new FrameLayout.LayoutParams(px(78),px(78));cb.leftMargin=sw-px(155);cb.topMargin=px(73);container.addView(closeButton,cb);closeButton.setId(View.generateViewId());closeButton.setFocusable(true);closeButton.setFocusableInTouchMode(true);closeButton.setClickable(true);closeButton.setContentDescription(editing?"Close Control Center editor":"Control Center. Press OK to close; hold OK to edit");closeButton.setOnClickListener(v->close(null));
+    if(!editing&&!advanced){
+      closeButton.setLongClickable(true);
+      closeButton.setOnLongClickListener(v->{if(!closing&&!disposed)afterClose(()->show(host,false,true));return true;});
+      closeButton.setOnKeyListener(new View.OnKeyListener(){
+        long down=-1;int pressedKey=-1;
+        @Override public boolean onKey(View v,int key,KeyEvent e){
+          if(key!=KeyEvent.KEYCODE_DPAD_CENTER&&key!=KeyEvent.KEYCODE_ENTER&&key!=KeyEvent.KEYCODE_NUMPAD_ENTER&&key!=KeyEvent.KEYCODE_BUTTON_A&&key!=KeyEvent.KEYCODE_BUTTON_SELECT)return false;
+          if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0){down=e.getDownTime();pressedKey=key;v.setPressed(true);}
+          else if(e.getAction()==KeyEvent.ACTION_UP){boolean same=down==e.getDownTime()&&pressedKey==key&&!e.isCanceled();boolean held=same&&e.getEventTime()-down>=ViewConfiguration.getLongPressTimeout();down=-1;pressedKey=-1;v.setPressed(false);if(same&&!closing&&!disposed){if(held)v.performLongClick();else v.performClick();}}
+          return true;
+        }
+      });
+    }
+    closeButton.setOnFocusChangeListener((v,f)->v.invalidate());closeButton.setNextFocusDownId(first.getId());first.setNextFocusUpId(closeButton.getId());
     first.setFocusableInTouchMode(true);first.requestFocusFromTouch();first.requestFocus();first.postDelayed(()->{if(!closing&&!disposed&&(dialog.getCurrentFocus()==null||dialog.getCurrentFocus()==closeButton)){first.requestFocusFromTouch();first.requestFocus();}},100);
-    animatePopup(true,null);
+    animatePopup(true,null);startEditBounce();
   }
   // Port of Scarfari's DownloadsRevealMotion: 180 ms subtle spring, faster close, independent Gaussian fade.
   static double clamp(double x,double lo,double hi){return Math.max(lo,Math.min(hi,x));}
@@ -403,7 +558,7 @@ public final class GlassControlCenter {
     if(sec>.225){double u=(sec-.225)/.075,q=1-u*u*(3-2*u),rate=-6*u*(1-u)/.075;speed=speed*q+d*rate;d*=q;}
     return new double[]{target+d,speed};
   }
-  private void close(Runnable after){if(closing||disposed)return;closing=true;animatePopup(false,after);}
+  private void close(Runnable after){if(closing||disposed)return;closing=true;stopEditBounce();animatePopup(false,after);}
   private void presentMotion(){
     float sc=(float)(.94+.06*clamp(phase,-.48,1.1));
     surface.setScaleX(sc);surface.setScaleY(sc);
@@ -437,16 +592,16 @@ public final class GlassControlCenter {
     Tile t=new Tile(x,y,type,title,sub);place(t,x,y,w,h);items.add(t);if(action!=null){t.setOnClickListener(v->action.run());t.setFocusable(true);}return t;
   }
   private class Tile extends View {
-    final int gx,gy;final String type,title;String sub;boolean small;int cleanState=0;long cleanStart=0;final Paint p=new Paint(3),rasterPaint=new Paint(3);int cachedVeil=-1;Bitmap normalCache,focusCache;String cacheText;int cacheVolume=-1,cacheClean=-1,cacheW=-1,cacheH=-1;
+    int gx,gy;final String type,title;String sub;boolean small;int cleanState=0;long cleanStart=0;final Paint p=new Paint(3),rasterPaint=new Paint(3);int cachedVeil=-1;Bitmap normalCache,focusCache;String cacheText;int cacheVolume=-1,cacheClean=-1,cacheW=-1,cacheH=-1;
     Tile(int x,int y,String type,String title,String sub){super(host);gx=x;gy=y;this.type=type;this.title=title;this.sub=sub;
       setFocusable(true);setFocusableInTouchMode(true);setClickable(true);setContentDescription(title.isEmpty()?type:title+", "+sub);
       setOnFocusChangeListener((v,f)->{invalidate();v.animate().scaleX(f?1.035f:1f).scaleY(f?1.035f:1f).setDuration(150).setInterpolator(new DecelerateInterpolator()).start();});
     }
     @Override public boolean onKeyDown(int key,KeyEvent e){
-      if(type.equals("brightness")&&brightnessArrow(key,e))return true;return super.onKeyDown(key,e);
+      if(!editing&&type.equals("brightness")&&brightnessArrow(key,e))return true;return super.onKeyDown(key,e);
     }
     @Override public boolean onKeyUp(int key,KeyEvent event){
-      if(type.equals("brightness")&&brightnessArrow(key,event))return true;return super.onKeyUp(key,event);
+      if(!editing&&type.equals("brightness")&&brightnessArrow(key,event))return true;return super.onKeyUp(key,event);
     }
     int brightVeil(){
       if(blurred==null||blurred.isRecycled())return 0;
@@ -476,6 +631,11 @@ public final class GlassControlCenter {
         }catch(RuntimeException|OutOfMemoryError e){drawContent(real);return;}
       }
       rasterPaint.setColor(Color.WHITE);real.drawBitmap(image,null,new Rect(0,0,getWidth(),getHeight()),rasterPaint);
+      if(editing){boolean off=hidden.contains(type);float radius=px(19),cx=getWidth()-px(23),cy=px(23);
+        Paint badge=new Paint(Paint.ANTI_ALIAS_FLAG);badge.setColor(off?0xff51cf86:0xffe9e9e9);real.drawCircle(cx,cy,radius,badge);
+        badge.setColor(0xff25282d);badge.setStrokeWidth(px(3));badge.setStrokeCap(Paint.Cap.ROUND);real.drawLine(cx-px(8),cy,cx+px(8),cy,badge);
+        if(off)real.drawLine(cx,cy-px(8),cx,cy+px(8),badge);
+      }
     }
     private void drawContent(Canvas real){
       real.save();real.scale(s,s);float w=getWidth()/s,h=getHeight()/s;float radius=small?h/2:(type.equals("media")||type.equals("power")||type.equals("bigDisplay")?42:(type.equals("display")||type.equals("brightness")||type.equals("more")?34:(title.isEmpty()&&Math.abs(w-h)<4?h/2:Math.min(62,h/2))));
@@ -490,7 +650,14 @@ public final class GlassControlCenter {
       color(WHITE);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.7f);p.setShader(new LinearGradient(0,0,0,h,new int[]{a(142,255,255,255),a(35,255,255,255),a(26,255,255,255),a(125,255,255,255)},new float[]{0,.27f,.72f,1},Shader.TileMode.CLAMP));real.drawRoundRect(r,radius,radius,p);
       color(WHITE);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.25f);p.setShader(new LinearGradient(0,0,w,0,new int[]{a(140,0,0,0),0,0,a(120,0,0,0)},new float[]{0,.065f,.935f,1},Shader.TileMode.CLAMP));real.drawRoundRect(r,radius,radius,p);
       if(isFocused()){color(a(225,255,255,255));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3.0f);real.drawRoundRect(new RectF(3.5f,3.5f,w-3.5f,h-3.5f),Math.max(5,radius-2),Math.max(5,radius-2),p);}
-      if(type.equals("power")||type.equals("bigDisplay")){symbol(real,type.equals("bigDisplay")?"display":"power",w/2,h*.40f,106,WHITE);font(29,true);centeredLabel(real,title,(w-p.measureText(title))/2,h*.75f,29,true);font(21,false);centeredLabel(real,sub,(w-p.measureText(sub))/2,h*.87f,21,false);real.restore();return;}
+      if(h>=220&&w>=230&&(type.equals("power")||(!advanced&&type.equals(largeType)))){
+        String glyph=type.equals(DEFAULT_LARGE)?"display":type.equals("clean")?"memory":type;
+        String heading=controlLabel(this);String detail=sub;
+        if(type.equals("clean"))detail=mem();else if(type.equals("audio"))detail="TV audio";else if(type.equals("input"))detail="HDMI / TV";else if(type.equals("wallpaper"))detail="Change wallpaper";
+        symbol(real,glyph,w/2,h*.40f,106,WHITE);float fs=fit(heading,29,true,w-30);font(fs,true);centeredLabel(real,heading,(w-p.measureText(heading))/2,h*.75f,fs,true);
+        float ds=fit(detail,21,false,w-26);font(ds,false);centeredLabel(real,detail,(w-p.measureText(detail))/2,h*.87f,ds,false);real.restore();return;
+      }
+      if(type.equals(DEFAULT_LARGE)){if(w<180){symbol(real,"display",w/2,h/2,50,WHITE);}else{symbol(real,"display",51,h/2,40,WHITE);pair(real,title,sub,92,h/2,w-104,27,21);}real.restore();return;}
       if(type.equals("media")){color(a(32,255,255,255));real.drawRoundRect(new RectF(23,23,97,97),19,19,p);symbol(real,"music",60,60,37,WHITE);label(real,audio!=null&&audio.isMusicActive()?"Now playing":"Not Playing",25,149,27,true);real.restore();return;}
       if(type.equals("brightness")){
         if(nativeBacklightOnly()){

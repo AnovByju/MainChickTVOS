@@ -15,11 +15,7 @@ final class FocusBounce {
   static final long PERIOD_MS=1150;
   static final float HEIGHT_FRACTION=.024f;
   private static final WeakHashMap<Activity,FocusBounce> HOSTS=new WeakHashMap<>();
-  static boolean enabled(Context c){return c.getSharedPreferences("selection_motion",0).getBoolean("bounce",true);}
-  static void setEnabled(Activity a,boolean enabled){
-    a.getSharedPreferences("selection_motion",0).edit().putBoolean("bounce",enabled).apply();
-    FocusBounce b=HOSTS.get(a);if(b!=null)b.sync();
-  }
+  static boolean enabled(Context c){return true;}
   static void install(Activity a,Collection<View> tiles){
     destroy(a);FocusBounce b=new FocusBounce(a,tiles);HOSTS.put(a,b);b.sync();
   }

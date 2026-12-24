@@ -13,8 +13,20 @@ import android.bluetooth.BluetoothManager;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -62,7 +74,7 @@ final class NetworkSelection {
     new Panel(host,false,true,nativeSettings,returnFocus).show();
   }
 
-  private enum Need { NONE, WIFI_LOCATION, BLUETOOTH_CONNECT }
+  private enum Need { NONE, WIFI_LOCATION, WIFI_LOCATION_ON, BLUETOOTH_CONNECT }
   private static final class Entry {
     final String name, detail;
     final boolean current;
@@ -108,9 +120,9 @@ final class NetworkSelection {
       }
       out.status=active?"Wi-Fi connected":ethernet?"Wi-Fi on · Ethernet in use":"Wi-Fi on";
       if(!granted(context,Manifest.permission.ACCESS_FINE_LOCATION)){
-        out.permission=Need.WIFI_LOCATION;out.note="Showing nearby networks requires Location permission on Android. Network names stay on this TV.";return out;
+        out.permission=Need.WIFI_LOCATION;out.note="Android needs location access to list Wi-Fi networks. Names stay on this TV.";return out;
       }
-      if(!locationEnabled(context)){out.note="Android requires Location to be enabled to read nearby Wi-Fi names. Use Wi-Fi settings.";return out;}
+      if(!locationEnabled(context)){out.permission=Need.WIFI_LOCATION_ON;out.note="Android requires Location on to list Wi-Fi networks. You can still use Wi-Fi settings.";return out;}
       WifiInfo info=manager.getConnectionInfo();
       String current=info==null?"":validSsid(info.getSSID());
       if(!current.isEmpty()&&(active||info.getSupplicantState()==android.net.wifi.SupplicantState.COMPLETED)){
@@ -206,9 +218,94 @@ final class NetworkSelection {
     }catch(RuntimeException ignored){}
     return out;
   }
+  /** A compact V4 glass pane using only the existing tiny cached wallpaper.
+   * Sampling follows the final layout rectangle, never the spring transform. */
+  private static final class PopupGlass extends Drawable {
+    final Activity host;final View root,view;final float radius;Bitmap wallpaper;
+    final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    final RectF box=new RectF(),destination=new RectF();final Path clip=new Path();
+    int lastX=Integer.MIN_VALUE,lastY=Integer.MIN_VALUE,lastW=-1,lastH=-1,lastScreenW=-1,lastScreenH=-1;
+    Shader veil,sheen;int alpha=255;boolean released;
+    PopupGlass(Activity host,View root,View view,float radius){
+      this.host=host;this.root=root;this.view=view;this.radius=radius;
+      wallpaper=copyCachedWallpaper();
+      if(wallpaper==null)wallpaper=renderTinyWallpaper();
+    }
+    private Bitmap copyCachedWallpaper(){
+      // Match the exact activity backdrop used by ClockStylePicker instead
+      // of relying on a global/running-only lookup that can be null.
+      Bitmap source=HomeGlass.clockBackdrop(host);
+      if(source==null||source.isRecycled())source=HomeGlass.volumeBackdrop();
+      if(source!=null&&!source.isRecycled())try{return source.copy(Bitmap.Config.ARGB_8888,false);}catch(RuntimeException|OutOfMemoryError ignored){}
+      return null;
+    }
+    private Bitmap renderTinyWallpaper(){
+      Bitmap frame=null;
+      try{
+        // Same 240x135 wallpaper-only fallback as HomeGlass.State.request().
+        frame=LiveWallpaper.captureBackdrop(host,240,135);
+        if(frame==null){
+          View decor=host.getWindow().getDecorView();Drawable background=decor.getBackground();
+          if(background==null||decor.getWidth()<2||decor.getHeight()<2)return null;
+          frame=Bitmap.createBitmap(240,135,Bitmap.Config.ARGB_8888);
+          Canvas canvas=new Canvas(frame);canvas.drawColor(0xff211b20);
+          Rect previous=new Rect(background.getBounds());
+          try{canvas.scale(240f/decor.getWidth(),135f/decor.getHeight());background.setBounds(0,0,decor.getWidth(),decor.getHeight());background.draw(canvas);}
+          finally{background.setBounds(previous);}
+        }
+        return FastGlassBlur.apply(frame,2);
+      }catch(RuntimeException|OutOfMemoryError ignored){if(frame!=null&&!frame.isRecycled())frame.recycle();return null;}
+    }
+    private void prepare(Rect bounds){
+      // Root is fullscreen, view coordinates are untransformed. Never use
+      // getLocationOnScreen(view), whose result moves/scales during the spring.
+      int x=view.getLeft(),y=view.getTop(),sw=Math.max(1,root.getWidth()),sh=Math.max(1,root.getHeight());
+      if(x==lastX&&y==lastY&&bounds.width()==lastW&&bounds.height()==lastH&&sw==lastScreenW&&sh==lastScreenH&&veil!=null)return;
+      lastX=x;lastY=y;lastW=bounds.width();lastH=bounds.height();lastScreenW=sw;lastScreenH=sh;
+      box.set(bounds);float r=Math.min(radius,Math.min(box.width(),box.height())/2f);
+      clip.reset();clip.addRoundRect(box,r,r,Path.Direction.CW);
+      destination.set(box.left-x,box.top-y,box.left+sw-x,box.top+sh-y);
+      float peak=0;
+      boolean blur=wallpaper!=null&&!wallpaper.isRecycled();
+      if(blur)for(int j=0;j<3;j++)for(int i=0;i<3;i++){
+        int bx=Math.max(0,Math.min(wallpaper.getWidth()-1,Math.round((x+(i+.5f)*bounds.width()/3f)*wallpaper.getWidth()/sw)));
+        int by=Math.max(0,Math.min(wallpaper.getHeight()-1,Math.round((y+(j+.5f)*bounds.height()/3f)*wallpaper.getHeight()/sh)));
+        int c=wallpaper.getPixel(bx,by);
+        peak=Math.max(peak,(.2126f*Color.red(c)+.7152f*Color.green(c)+.0722f*Color.blue(c))/255f);
+      }
+      // Identical PANE tint, contrast and subtle sheen to the standby edit
+      // (HomeGlass.applyPane). Preserve the blurred wallpaper in its true
+      // colors rather than stacking the old Control Center cards beneath it.
+      int contrast=Math.round(Math.max(0,Math.min(1,(peak-.28f)/.65f))*84);
+      int tint=blur?Math.min(217,103+contrast):175;
+      veil=new LinearGradient(0,box.top,0,box.bottom,
+        new int[]{Color.argb(tint+7,49,46,45),Color.argb(tint,35,34,34),Color.argb(tint+6,41,39,39)},
+        new float[]{0,.55f,1},Shader.TileMode.CLAMP);
+      sheen=new LinearGradient(0,box.top,0,box.bottom,new int[]{0x09ffffff,0,0,0x08ffffff},new float[]{0,.22f,.78f,1},Shader.TileMode.CLAMP);
+    }
+    @Override public void draw(Canvas canvas){
+      Rect bounds=getBounds();if(released||bounds.width()<2||bounds.height()<2)return;
+      if(wallpaper==null){Bitmap cached=copyCachedWallpaper();if(cached!=null){wallpaper=cached;veil=null;}}
+      prepare(bounds);canvas.save();canvas.clipPath(clip); // An opaque backing prevents the old control tiles from showing through transparent wallpaper pixels.
+      paint.setShader(null);paint.setColor(0xff211b20);paint.setAlpha(255);canvas.drawRect(box,paint);
+      if(wallpaper!=null&&!wallpaper.isRecycled()){
+        paint.setShader(null);paint.setColor(Color.WHITE);paint.setAlpha(alpha);
+        canvas.drawBitmap(wallpaper,null,destination,paint);
+      }else{
+        paint.setShader(null);paint.setColor(0xff262224);canvas.drawRect(box,paint);
+      }
+      paint.setColor(Color.WHITE);paint.setAlpha(alpha);paint.setShader(veil);canvas.drawRect(box,paint);
+      paint.setShader(sheen);canvas.drawRect(box,paint);
+      paint.setShader(null);canvas.restore();
+    }
+    void release(){released=true;if(wallpaper!=null&&!wallpaper.isRecycled())wallpaper.recycle();wallpaper=null;}
+    @Override public void setAlpha(int value){alpha=value;invalidateSelf();}
+    @Override public void setColorFilter(ColorFilter filter){}
+    @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
+  }
   private static final class Panel {
     final Activity host;final boolean wifi,display;final Runnable nativeSettings;final View returnFocus;
-    final float unit;final Dialog dialog;final FrameLayout root,panel;
+    final float unit;final Dialog dialog;final FrameLayout root,panel;final PopupGlass material;
     final TextView status,section,note,settings,done;
     final LinearLayout rows;
     final ScrollView scroll;
@@ -226,14 +323,7 @@ final class NetworkSelection {
       panel=new FrameLayout(host);panel.setClickable(true);panel.setClipChildren(true);panel.setAlpha(0);
       FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(px(640),px(298),Gravity.RIGHT|Gravity.CENTER_VERTICAL);
       p.rightMargin=px(52);root.addView(panel,p);
-      // This is a nested Control Center dialog, not a home-wallpaper pane.
-      // HomeGlass draws an opaque cached wallpaper and would replace the
-      // actual Control Center tiles (and cache the moving anchor coordinates).
-      // Composite a neutral translucent V4 material over the live underlying
-      // window instead. No screen capture, GPU readback, or extra wallpaper.
-      GradientDrawable material=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-        new int[]{0xd9303032,0xe1262628,0xd92e2e30});
-      material.setCornerRadius(px(42));
+      material=new PopupGlass(host,root,panel,px(42));
       panel.setBackground(material);V4Edge.apply(panel,42);
       TextView title=label(display?"Display":wifi?"Wi-Fi":"Bluetooth",38,true);
       place(title,32,22,576,54);
@@ -257,7 +347,7 @@ final class NetworkSelection {
         if(event.getAction()==KeyEvent.ACTION_DOWN)clearConfirm();
         return closing;
       });
-      dialog.setOnDismissListener(d->{disposed=true;generation++;if(motion!=null){motion.cancel();motion=null;}clearConfirm();if(returnFocus!=null&&returnFocus.isShown())returnFocus.post(returnFocus::requestFocus);});
+      dialog.setOnDismissListener(d->{disposed=true;generation++;if(motion!=null){motion.cancel();motion=null;}material.release();clearConfirm();if(returnFocus!=null&&returnFocus.isShown())returnFocus.post(returnFocus::requestFocus);});
     }
     private static boolean isConfirmKey(int key){
       return key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||
@@ -356,6 +446,13 @@ final class NetworkSelection {
     void request(Need need){
       close(()->{
         try{
+          if(need==Need.WIFI_LOCATION_ON){
+            try{
+              host.startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+              Toast.makeText(host,"Turn on Location, then open Wi-Fi again.",Toast.LENGTH_LONG).show();
+            }catch(RuntimeException unavailable){nativeSettings.run();}
+            return;
+          }
           if(Build.VERSION.SDK_INT<23){nativeSettings.run();return;}
           if(need==Need.WIFI_LOCATION)host.requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},REQUEST_WIFI);
           else if(need==Need.BLUETOOTH_CONNECT)host.requestPermissions(new String[]{BT_CONNECT},REQUEST_BT);
@@ -376,9 +473,12 @@ final class NetworkSelection {
       int priorIndex=focusRows.indexOf(focused);
       status.setText(data.status);section.setText(data.permission==Need.NONE?data.section:"Access");note.setText(data.note);
       rows.removeAllViews();focusRows.clear();
-      if(data.permission!=Need.NONE){
-        row(wifi?"Show nearby networks":"Show paired devices",
-          wifi?"Android Location permission required":"Android Nearby devices permission required",false,()->request(data.permission));
+      if(data.permission==Need.WIFI_LOCATION_ON){
+        row("Enable Location","Open Android Location settings",false,()->request(data.permission));
+      }else if(data.permission==Need.WIFI_LOCATION){
+        row("Allow location access","Show nearby Wi-Fi networks",false,()->request(data.permission));
+      }else if(data.permission==Need.BLUETOOTH_CONNECT){
+        row("Show paired devices","Android Nearby devices permission required",false,()->request(data.permission));
       }
       for(Entry item:data.items)row(item.name,item.detail,item.current,()->close(nativeSettings));
       resizeContent(focusRows.size());

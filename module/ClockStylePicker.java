@@ -16,9 +16,9 @@ final class ClockStylePicker {
     FrameLayout root=new FrameLayout(host);root.setBackgroundColor(0x18000000);
     FrameLayout panel=new FrameLayout(host);panel.setClickable(true);panel.setClipChildren(true);
     float u=host.getResources().getDisplayMetrics().widthPixels/1920f;
-    FrameLayout.LayoutParams panelParams=new FrameLayout.LayoutParams(px(1120,u),px(914,u),Gravity.RIGHT|Gravity.CENTER_VERTICAL);panelParams.rightMargin=px(52,u);root.addView(panel,panelParams);HomeGlass.applyPane(host,panel,42);
+    FrameLayout.LayoutParams panelParams=new FrameLayout.LayoutParams(px(1120,u),px(832,u),Gravity.RIGHT|Gravity.CENTER_VERTICAL);panelParams.rightMargin=px(52,u);root.addView(panel,panelParams);HomeGlass.applyPane(host,panel,42);
     TextView heading=label(host,"Standby & Home appearance",38,u);place(panel,heading,36,18,1048,58,u);
-    TextView description=label(host,"Clock font, time format and selection animation.",22,u);description.setTextColor(0xffd4dbe2);place(panel,description,38,77,1030,36,u);
+    TextView description=label(host,"Clock font, size and time format.",22,u);description.setTextColor(0xffd4dbe2);place(panel,description,38,77,1030,36,u);
     boolean[] closing={false};
     Runnable close=()->{if(closing[0])return;closing[0]=true;panel.animate().cancel();panel.animate().alpha(0).scaleX(.97f).scaleY(.97f).setDuration(140).withEndAction(dialog::dismiss).start();};
     root.setOnClickListener(v->close.run());
@@ -41,13 +41,7 @@ final class ClockStylePicker {
     modes[1]=button(host,"24-hour",u,()->{host.getSharedPreferences("config",0).edit().putString("clock","24").apply();syncFormat.run();});
     place(panel,modes[0],312,708,330,58,u);place(panel,modes[1],657,708,240,58,u);syncFormat.run();
     modes[0].setNextFocusRightId(modes[1].getId());modes[1].setNextFocusLeftId(modes[0].getId());modes[0].setNextFocusUpId(minus.getId());modes[1].setNextFocusUpId(reset.getId());minus.setNextFocusDownId(modes[0].getId());plus.setNextFocusDownId(modes[0].getId());reset.setNextFocusDownId(modes[1].getId());done.setNextFocusDownId(modes[1].getId());
-    TextView motionTitle=label(host,"Selection bounce",26,u);place(panel,motionTitle,35,780,265,58,u);
-    final TextView[] bounce=new TextView[2];
-    Runnable syncBounce=()->{boolean on=FocusBounce.enabled(host);bounce[0].setSelected(on);bounce[1].setSelected(!on);for(TextView b:bounce)buttonStyle(b,u);};
-    bounce[0]=button(host,"On",u,()->{FocusBounce.setEnabled(host,true);syncBounce.run();});bounce[1]=button(host,"Off",u,()->{FocusBounce.setEnabled(host,false);syncBounce.run();});
-    place(panel,bounce[0],312,780,330,58,u);place(panel,bounce[1],657,780,240,58,u);syncBounce.run();
-    bounce[0].setNextFocusRightId(bounce[1].getId());bounce[1].setNextFocusLeftId(bounce[0].getId());bounce[0].setNextFocusUpId(modes[0].getId());bounce[1].setNextFocusUpId(modes[1].getId());modes[0].setNextFocusDownId(bounce[0].getId());modes[1].setNextFocusDownId(bounce[1].getId());
-    TextView hint=label(host,"Choose a font, size, time format or bounce with OK. Back closes this panel.",19,u);hint.setTextColor(0xffe0e3e8);place(panel,hint,36,862,1048,30,u);
+    TextView hint=label(host,"Choose a font, size or time format with OK. Back closes this panel.",19,u);hint.setTextColor(0xffe0e3e8);place(panel,hint,36,782,1048,30,u);
     for(int i=0;i<rows.length;i++){
       if(i%3>0)rows[i].setNextFocusLeftId(rows[i-1].getId());if(i%3<2&&i+1<rows.length)rows[i].setNextFocusRightId(rows[i+1].getId());
       if(i>=3)rows[i].setNextFocusUpId(rows[i-3].getId());if(i+3<rows.length)rows[i].setNextFocusDownId(rows[i+3].getId());else rows[i].setNextFocusDownId(i%3==0?minus.getId():i%3==1?plus.getId():done.getId());
